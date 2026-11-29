@@ -9,12 +9,6 @@ export function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const isAppHost = host === APP_HOST;
 
-  if (isAppHost && pathname === '/') {
-    const destination = request.nextUrl.clone();
-    destination.pathname = '/dashboard';
-    return NextResponse.redirect(destination);
-  }
-
   const isAppPath = APP_PATHS.some(path => pathname === path || pathname.startsWith(`${path}/`));
   if (isAppPath && !isAppHost) {
     const destination = new URL(`${pathname}${request.nextUrl.search}`, APP_URL);
