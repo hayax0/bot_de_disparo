@@ -113,7 +113,7 @@ export function PricingSection() {
         <div className="mt-14 max-w-3xl mx-auto p-4 rounded-2xl bg-white/[0.02] border border-white/[0.06] text-center">
           <p className="text-xs text-[var(--studio-muted)] leading-relaxed">
             Cada mensagem gerada ou refinada com a Inteligência Artificial consome 1 crédito. Edições manuais são gratuitas.
-            A busca pode ter cobrança de consumo pelo serviço conectado, separada da assinatura. Confira as condições no painel antes de pesquisar.
+            A prospecção pode envolver custos variáveis além da assinatura. Confira as condições dentro da plataforma antes de pesquisar.
             Recargas não aumentam o limite de disparos. Cancelamento sem fidelidade.
           </p>
         </div>
