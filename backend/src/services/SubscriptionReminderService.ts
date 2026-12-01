@@ -6,6 +6,7 @@ export interface ReminderProcessResult {
   totalChecked: number;
   reminders5DaysSent: number;
   reminders1DaySent: number;
+  pilotTrialRemindersSent: number;
   expiredUpdated: number;
   errors: string[];
 }
@@ -20,6 +21,7 @@ export class SubscriptionReminderService {
       totalChecked: 0,
       reminders5DaysSent: 0,
       reminders1DaySent: 0,
+      pilotTrialRemindersSent: 0,
       expiredUpdated: 0,
       errors: []
     };
@@ -40,6 +42,7 @@ export class SubscriptionReminderService {
           name: true,
           role: true,
           planId: true,
+          isPilotTrial: true,
           subscriptionStatus: true,
           subscriptionExpiresAt: true,
         }
@@ -71,6 +74,30 @@ export class SubscriptionReminderService {
             });
             result.expiredUpdated++;
             console.log(`[SUBSCRIPTION CRON] Assinatura do usuário ${user.email} expirou e foi marcada como PAST_DUE.`);
+          }
+          continue;
+        }
+
+        // O aviso do teste é separado dos lembretes comerciais de assinatura e enviado uma única vez por validade.
+        if (user.isPilotTrial) {
+          if (diffDays >= 2.0 && diffDays <= 3.9) {
+            try {
+              const existingNotification = await prisma.subscriptionNotification.findUnique({
+                where: { userId_type_cycle: { userId: user.id, type: 'PILOT_TRIAL_EXPIRATION_3_DAYS', cycle } }
+              });
+              if (!existingNotification || existingNotification.status === 'FAILED') {
+                const emailResult = await EmailService.sendPilotTrialEndingEmail({ email: user.email, name: user.name, expiresAt });
+                await prisma.subscriptionNotification.upsert({
+                  where: { userId_type_cycle: { userId: user.id, type: 'PILOT_TRIAL_EXPIRATION_3_DAYS', cycle } },
+                  update: { resendEmailId: emailResult.id || null, status: emailResult.success ? 'SENT' : 'FAILED', errorMessage: emailResult.error || null, sentAt: new Date() },
+                  create: { userId: user.id, type: 'PILOT_TRIAL_EXPIRATION_3_DAYS', cycle, recipientEmail: user.email, resendEmailId: emailResult.id || null, status: emailResult.success ? 'SENT' : 'FAILED', errorMessage: emailResult.error || null, sentAt: new Date() }
+                });
+                if (emailResult.success) result.pilotTrialRemindersSent++;
+                else result.errors.push(`Falha no aviso de teste para ${user.email}: ${emailResult.error}`);
+              }
+            } catch (err: any) {
+              result.errors.push(`Erro ao processar aviso de teste para ${user.email}: ${err.message}`);
+            }
           }
           continue;
         }
@@ -200,7 +227,7 @@ export class SubscriptionReminderService {
       console.log(
         `[SUBSCRIPTION CRON] Finalizado: ${result.totalChecked} checados, ` +
         `${result.reminders5DaysSent} avisos de 5 dias, ${result.reminders1DaySent} avisos de 1 dia, ` +
-        `${result.expiredUpdated} expirados.`
+        `${result.expiredUpdated} expirados, ${result.pilotTrialRemindersSent} avisos de teste.`
       );
 
       return result;

@@ -215,9 +215,15 @@ export async function listCommercialContacts(db: PrismaClient, workspaceId: stri
   // Deduplicação vem antes de filtros e paginação: um contato por telefone dentro da conta.
   // O representante mais recente permite abrir uma campanha existente sem criar novos leads.
   const contacts = Prisma.sql`WITH normalized AS (
-    SELECT l.id AS "leadId", l."campaignId", c.name AS "campaignName", l.title,
-      ${commercialPhoneSql(Prisma.sql`l.phone`)} AS phone, l."createdAt"
+    SELECT l.id AS "leadId", l."campaignId", NULL::text AS "searchId", NULL::text AS "resultId",
+      c.name AS "campaignName", l.title, ${commercialPhoneSql(Prisma.sql`l.phone`)} AS phone, l."createdAt"
     FROM "Lead" l JOIN "Campaign" c ON c.id = l."campaignId" WHERE c."workspaceId" = ${workspaceId}
+    UNION ALL
+    SELECT r.id AS "leadId", NULL::text AS "campaignId", s.id AS "searchId", r.id AS "resultId",
+      concat('Busca: ', s.segment, ' em ', s.location) AS "campaignName", r.name AS title,
+      ${commercialPhoneSql(Prisma.sql`r.phone`)} AS phone, r."createdAt"
+    FROM "CompanySearchResult" r JOIN "CompanySearch" s ON s.id = r."searchId"
+    WHERE s."workspaceId" = ${workspaceId} AND r."isUsable" = true
   ), representatives AS (
     SELECT DISTINCT ON (phone) * FROM normalized WHERE phone IS NOT NULL
     ORDER BY phone, "createdAt" DESC, "leadId" DESC
@@ -242,13 +248,13 @@ export async function listCommercialContacts(db: PrismaClient, workspaceId: stri
         count(*) FILTER (WHERE "nextContactAt" < ${today}::date)::int AS overdue,
         count("nextContactAt")::int AS scheduled FROM contacts`);
     const [total] = await tx.$queryRaw<Array<{ total: number }>>(Prisma.sql`${contacts} SELECT count(*)::int AS total FROM contacts ${filters}`);
-    const rows = await tx.$queryRaw<Array<{ campaignId: string; campaignName: string; leadId: string; title: string; phone: string; stage: typeof commercialStages[number]; notes: string; meetingBooked: boolean; nextContactAt: Date | null; saleAmount: Prisma.Decimal | null; saleDate: Date | null; version: number; updatedAt: Date | null }>>(Prisma.sql`${contacts}
+    const rows = await tx.$queryRaw<Array<{ campaignId: string | null; searchId: string | null; resultId: string | null; campaignName: string; leadId: string; title: string; phone: string; stage: typeof commercialStages[number]; notes: string; meetingBooked: boolean; nextContactAt: Date | null; saleAmount: Prisma.Decimal | null; saleDate: Date | null; version: number; updatedAt: Date | null }>>(Prisma.sql`${contacts}
       SELECT * FROM contacts ${filters}
       ORDER BY CASE WHEN "nextContactAt" < ${today}::date THEN 0 WHEN "nextContactAt" = ${today}::date THEN 1 WHEN "nextContactAt" > ${today}::date THEN 2 ELSE 3 END,
         "nextContactAt" ASC NULLS LAST, lower(title), "leadId"
       LIMIT ${query.limit} OFFSET ${(query.page - 1) * query.limit}`);
     return {
-      contacts: rows.map(row => ({ campaignId: row.campaignId, campaignName: row.campaignName, leadId: row.leadId, title: row.title, phone: row.phone,
+      contacts: rows.map(row => ({ campaignId: row.campaignId, searchId: row.searchId, resultId: row.resultId, campaignName: row.campaignName, leadId: row.leadId, title: row.title, phone: row.phone,
         commercial: { stage: row.stage, notes: row.notes, meetingBooked: row.meetingBooked, nextContactAt: row.nextContactAt?.toISOString().slice(0, 10) ?? null, saleAmount: row.saleAmount?.toFixed(2) ?? null, saleDate: row.saleDate?.toISOString().slice(0, 10) ?? null, version: row.version, updatedAt: row.updatedAt } })),
       total: total.total, page: query.page, pageSize: query.limit, counts,
     };

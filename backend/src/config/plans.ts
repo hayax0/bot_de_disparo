@@ -13,7 +13,11 @@ export interface PlanDefinition {
   monthlyDispatches: number; // Franquia mensal de disparos no WhatsApp
   monthlyCredits: number; // Créditos mensais exclusivos para IA
   maxWhatsappConnections: number;
+  /** Franquia preservada para assinantes com condições anteriores à matriz de recursos. */
+  legacyMonthlyDispatches?: number;
+  legacyMonthlyCredits?: number;
   isPopular?: boolean;
+  isFree?: boolean;
   isLegacy?: boolean;
   isUnlimited?: boolean;
   description: string;
@@ -43,25 +47,43 @@ export const OPERATION_CREDIT_COSTS = {
 } as const;
 
 export const PLANS: Record<string, PlanDefinition> = {
+  FREE: {
+    id: 'FREE',
+    name: 'Gratuito',
+    priceCents: 0,
+    priceFormatted: '0,00',
+    monthlyDispatches: 0,
+    monthlyCredits: 0,
+    maxWhatsappConnections: 0,
+    isFree: true,
+    description: 'Conheça a prospecção com duas buscas usando sua própria conta Apify.',
+    features: [
+      '2 buscas de prospecção por conta',
+      'Quantidade de empresas escolhida em cada busca',
+      'Mapa e resultados das buscas realizadas',
+      'Usa sua própria conta Apify (consumo cobrado pela Apify)',
+    ],
+  },
   START: {
     id: 'START',
     name: 'Essencial',
     priceCents: 2799,
     priceFormatted: '27,99',
-    monthlyDispatches: 1000,
-    monthlyCredits: 50,
-    maxWhatsappConnections: 1,
+    monthlyDispatches: 0,
+    monthlyCredits: 0,
+    maxWhatsappConnections: 0,
+    legacyMonthlyDispatches: 1000,
+    legacyMonthlyCredits: 50,
     checkoutUrl: 'https://pay.cakto.com.br/3ejxmar_1165260',
     caktoOfferId: '1165260',
     caktoOfferCode: '3ejxmar',
-    description: 'Ideal para profissionais autônomos e pequenos negócios iniciando a prospecção.',
+    description: 'Para profissionais que querem prospectar e organizar contatos sem automação de WhatsApp.',
     features: [
-      '1.000 disparos por mês',
-      '50 créditos mensais de IA',
-      '1 conexão WhatsApp',
-      'Busca integrada com sua própria conta Apify',
-      'Campanhas e histórico de contatos',
-      'Mensagens personalizadas com IA',
+      'Busca de empresas com sua própria conta Apify',
+      'CRM manual com etapas, anotações e registro de vendas',
+      'Sem criação de campanhas ou disparos automáticos',
+      'Sem conexão de WhatsApp',
+      'Sem créditos de IA incluídos',
     ],
   },
   PRO: {
@@ -83,7 +105,9 @@ export const PLANS: Record<string, PlanDefinition> = {
       '1 conexão WhatsApp',
       'Busca integrada com sua própria conta Apify',
       'Importação de listas personalizadas (.CSV e .JSON)',
-      'Campanhas e histórico de contatos',
+      'Campanhas e disparos automáticos pelo WhatsApp',
+      'Agendamento de campanhas',
+      'CRM manual e acompanhamento de vendas',
       'Mensagens personalizadas com IA',
     ],
   },
@@ -105,8 +129,10 @@ export const PLANS: Record<string, PlanDefinition> = {
       '1 conexão WhatsApp',
       'Busca integrada com sua própria conta Apify',
       'Importação de listas personalizadas (.CSV e .JSON)',
-      'Campanhas e histórico de contatos',
+      'Campanhas, disparos automáticos e agendamento',
       'Mensagens personalizadas com IA',
+      'Relatórios comerciais avançados',
+      'Tudo o que está incluído no Profissional',
     ],
   },
   LEGACY_DAVI: {
@@ -235,18 +261,43 @@ export interface UserCapabilities {
   canUpload: boolean;
   canUseSearch: boolean;
   canUseAi: boolean;
+  canUseCrm: boolean;
+  canCreateCampaign: boolean;
+  canSendCampaign: boolean;
+  canConnectWhatsapp: boolean;
+  canScheduleCampaign: boolean;
+  canUseTemplates: boolean;
+  canViewAdvancedReports: boolean;
+  isPilotTrial: boolean;
+  entitlementVersion: string;
   isUnlimited: boolean;
   requiresCredits: boolean;
   isLegacy: boolean;
   planId: string | null;
 }
 
-export function getUserCapabilities(user?: { role?: string | null; planId?: string | null } | null): UserCapabilities {
+export function getUserCapabilities(user?: {
+  role?: string | null;
+  planId?: string | null;
+  entitlementVersion?: string | null;
+  isPilotTrial?: boolean | null;
+  subscriptionStatus?: string | null;
+  subscriptionExpiresAt?: Date | string | null;
+} | null): UserCapabilities {
   if (!user) {
     return {
       canUpload: false,
       canUseSearch: false,
       canUseAi: false,
+      canUseCrm: false,
+      canCreateCampaign: false,
+      canSendCampaign: false,
+      canConnectWhatsapp: false,
+      canScheduleCampaign: false,
+      canUseTemplates: false,
+      canViewAdvancedReports: false,
+      isPilotTrial: false,
+      entitlementVersion: 'LEGACY',
       isUnlimited: false,
       requiresCredits: true,
       isLegacy: false,
@@ -257,14 +308,75 @@ export function getUserCapabilities(user?: { role?: string | null; planId?: stri
   const isAdmin = user.role === 'ADMIN';
   const isLegacy = !isAdmin && isLegacyPlan(user.planId);
   const plan = getPlanById(user.planId);
-  const isKnownNewPlan = !isAdmin && !isLegacy && Boolean(plan); // START, PRO, SCALE
+  const isMatrix = user.entitlementVersion === 'MATRIX';
+  const expiresAt = user.subscriptionExpiresAt ? new Date(user.subscriptionExpiresAt).getTime() : 0;
+  const isPilotTrial = Boolean(
+    user.isPilotTrial &&
+    ['ACTIVE', 'CANCELED'].includes(user.subscriptionStatus || '') &&
+    expiresAt > Date.now()
+  );
+  const isKnownNewPlan = !isAdmin && !isLegacy && Boolean(plan) && !plan?.isFree;
   const upperPlan = user.planId?.trim().toUpperCase();
   const canUploadPlan = upperPlan === 'PRO' || upperPlan === 'SCALE';
+
+  if (isAdmin || isPilotTrial) {
+    return {
+      canUpload: true,
+      canUseSearch: true,
+      canUseAi: true,
+      canUseCrm: true,
+      canCreateCampaign: true,
+      canSendCampaign: true,
+      canConnectWhatsapp: true,
+      canScheduleCampaign: true,
+      canUseTemplates: true,
+      canViewAdvancedReports: true,
+      isPilotTrial,
+      entitlementVersion: user.entitlementVersion || 'LEGACY',
+      isUnlimited: isAdmin,
+      requiresCredits: !isAdmin,
+      isLegacy,
+      planId: user.planId || null,
+    };
+  }
+
+  if (isMatrix) {
+    const isPro = upperPlan === 'PRO' || upperPlan === 'SCALE';
+    const isPremium = upperPlan === 'SCALE';
+    const canSearch = upperPlan === 'FREE' || upperPlan === 'START' || isPro;
+    return {
+      canUpload: isPro,
+      canUseSearch: canSearch,
+      canUseAi: isPro,
+      canUseCrm: upperPlan === 'START' || isPro,
+      canCreateCampaign: isPro,
+      canSendCampaign: isPro,
+      canConnectWhatsapp: isPro,
+      canScheduleCampaign: isPro,
+      canUseTemplates: isPro,
+      canViewAdvancedReports: isPremium,
+      isPilotTrial: false,
+      entitlementVersion: 'MATRIX',
+      isUnlimited: false,
+      requiresCredits: isPro,
+      isLegacy: false,
+      planId: user.planId || null,
+    };
+  }
 
   return {
     canUpload: isAdmin || isLegacy || canUploadPlan,
     canUseSearch: isAdmin || isKnownNewPlan,
     canUseAi: isAdmin || isKnownNewPlan,
+    canUseCrm: isAdmin || isLegacy || isKnownNewPlan,
+    canCreateCampaign: isAdmin || isLegacy || isKnownNewPlan,
+    canSendCampaign: isAdmin || isLegacy || isKnownNewPlan,
+    canConnectWhatsapp: isAdmin || isLegacy || isKnownNewPlan,
+    canScheduleCampaign: isAdmin || isLegacy || isKnownNewPlan,
+    canUseTemplates: isAdmin || isLegacy || isKnownNewPlan,
+    canViewAdvancedReports: isAdmin || isLegacy || isKnownNewPlan,
+    isPilotTrial: false,
+    entitlementVersion: 'LEGACY',
     isUnlimited: isAdmin,
     requiresCredits: !isAdmin && isKnownNewPlan,
     isLegacy,
@@ -281,7 +393,7 @@ export function getCreditPackageById(packageId: string): CreditPackageDefinition
 export function getCommercialCatalog() {
   return {
     purchaseEnabled: true,
-    plans: Object.values(PLANS).filter(plan => !plan.isLegacy && !plan.isUnlimited),
+    plans: Object.values(PLANS).filter(plan => !plan.isFree && !plan.isLegacy && !plan.isUnlimited),
     packages: Object.values(CREDIT_PACKAGES),
     creditCostPerMessage: OPERATION_CREDIT_COSTS.AI_ASSISTANT_QUERY,
   };

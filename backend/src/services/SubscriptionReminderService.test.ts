@@ -2,6 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isUserAdmin } from './SubscriptionManager';
 import { ENV } from '../config/env';
+import { prisma } from '../lib/prisma';
+import { EmailService } from './EmailService';
+import { SubscriptionReminderService } from './SubscriptionReminderService';
+import { mockMethod } from '../test-support/mockMethod';
 
 ENV.ADMIN_EMAILS = [
   'caiocampos1009@gmail.com',
@@ -59,4 +63,27 @@ test('SubscriptionReminder: identificador de ciclo renova a cada ciclo e suporta
   assert.equal(cycle1, '2026-10-04');
   assert.equal(cycle2, '2026-11-04');
   assert.notEqual(cycle1, cycle2, 'Ciclos de meses diferentes devem gerar chaves distintas');
+});
+
+test('SubscriptionReminder: envia um aviso idempotente três dias antes do fim do teste', async t => {
+  const now = new Date('2026-12-01T12:00:00.000Z');
+  const expiresAt = new Date('2026-12-04T12:00:00.000Z');
+  let sent: any = null;
+  let notification: any = null;
+  mockMethod(t, prisma.user, 'findMany', async () => [{
+    id: 'pilot-user', email: 'pilot@example.test', name: 'Conta Teste', role: 'USER', planId: 'START',
+    isPilotTrial: true, subscriptionStatus: 'ACTIVE', subscriptionExpiresAt: expiresAt,
+  }]);
+  mockMethod(t, prisma.subscriptionNotification, 'findUnique', async () => null);
+  mockMethod(t, prisma.subscriptionNotification, 'upsert', async ({ create }: any) => { notification = create; return create; });
+  mockMethod(t, EmailService, 'sendPilotTrialEndingEmail', async params => { sent = params; return { success: true, id: 'email-pilot' }; });
+
+  const result = await SubscriptionReminderService.processReminders(now);
+  assert.equal(result.pilotTrialRemindersSent, 1);
+  assert.equal(result.reminders5DaysSent, 0);
+  assert.equal(result.reminders1DaySent, 0);
+  assert.equal(sent.email, 'pilot@example.test');
+  assert.equal(sent.expiresAt.toISOString(), expiresAt.toISOString());
+  assert.equal(notification.type, 'PILOT_TRIAL_EXPIRATION_3_DAYS');
+  assert.equal(notification.status, 'SENT');
 });

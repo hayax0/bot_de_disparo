@@ -572,6 +572,27 @@ export class EmailService {
     }
   }
 
+  static async sendPilotTrialEndingEmail(params: { email: string; name?: string | null; expiresAt: Date }): Promise<EmailSendResult> {
+    const client = getResendClient();
+    if (!client) return { success: false, error: 'RESEND_API_KEY não configurada' };
+    const name = params.name ? escapeHtml(String(params.name).trim()) : 'Cliente';
+    const expiresFormatted = formatDatePtBr(params.expiresAt);
+    const subject = 'Seu período de teste do Abordai termina em 3 dias';
+    const content = `
+      <h2>${subject}</h2>
+      <p>Olá, <strong>${name}</strong>!</p>
+      <p>Seu acesso de teste ao Abordai termina em <strong>${expiresFormatted}</strong>. Você pode escolher o plano que combina com sua operação antes dessa data.</p>
+      <div class="highlight-box"><p style="margin:0">A partir do vencimento, os recursos de teste serão encerrados. Seus dados de prospecção e CRM permanecem vinculados à conta.</p></div>
+      <div class="btn-container"><a href="${ENV.PLATFORM_URL}/dashboard" class="btn" target="_blank">ESCOLHER UM PLANO</a></div>
+      <p style="margin-top:24px">Atenciosamente,<br><strong>Equipe Abordai</strong></p>`;
+    try {
+      const response = await client.emails.send({ from: ENV.RESEND_FROM_EMAIL, replyTo: ENV.RESEND_REPLY_TO, to: [params.email], subject, html: getBaseEmailTemplate(content, subject) }, { idempotencyKey: `pilot-trial-ending-${params.email}-${params.expiresAt.toISOString().slice(0, 10)}` });
+      return { success: !response.error, id: response.data?.id, error: response.error?.message };
+    } catch (error: any) {
+      return { success: false, error: error.message || String(error) };
+    }
+  }
+
   /**
    * Envia confirmação de renovação aprovada
    */

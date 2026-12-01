@@ -276,7 +276,7 @@ export default function Dashboard() {
   }, [hydrate]);
   
   // Abas do Dashboard
-  const [activeTab, setActiveTab] = useState<'campaigns' | 'search' | 'history' | 'billing' | 'results' | 'opportunities' | 'templates' | 'whatsapp' | 'settings'>('campaigns');
+  const [requestedTab, setActiveTab] = useState<'campaigns' | 'search' | 'history' | 'billing' | 'results' | 'opportunities' | 'templates' | 'whatsapp' | 'settings'>('campaigns');
   const dashboardMainRef = useRef<HTMLElement>(null);
 
   useGSAP(() => {
@@ -291,7 +291,7 @@ export default function Dashboard() {
       ease: 'power2.out',
       clearProps: 'transform,opacity,visibility',
     });
-  }, { scope: dashboardMainRef, dependencies: [activeTab], revertOnUpdate: true });
+  }, { scope: dashboardMainRef, dependencies: [requestedTab], revertOnUpdate: true });
 
   // Histórico Permanente de Disparos por Workspace
   const [historyItems, setHistoryItems] = useState<DispatchHistoryItem[]>([]);
@@ -365,8 +365,21 @@ export default function Dashboard() {
     user?.capabilities?.isLegacy ?? (user?.planId === 'LEGACY_DAVI' || user?.planId === 'LEGACY')
   );
   const isAdmin = Boolean(user?.role === 'ADMIN');
+  const isMatrixPlan = user?.entitlementVersion === 'MATRIX';
+  const isCampaignPlan = ['PRO', 'SCALE'].includes(user?.planId || '') || (!isMatrixPlan && user?.planId === 'START');
   const canUseUpload = Boolean(user?.capabilities?.canUpload ?? (isLegacyUser || isAdmin));
   const canUseSearch = Boolean(user?.capabilities?.canUseSearch ?? (!isLegacyUser || isAdmin));
+  const canUseCrm = Boolean(user?.capabilities?.canUseCrm ?? (isLegacyUser || isAdmin || ['START', 'PRO', 'SCALE'].includes(user?.planId || '')));
+  const canCreateCampaign = Boolean(user?.capabilities?.canCreateCampaign ?? (isLegacyUser || isAdmin || isCampaignPlan));
+  const canSendCampaign = Boolean(user?.capabilities?.canSendCampaign ?? canCreateCampaign);
+  const canUseTemplates = Boolean(user?.capabilities?.canUseTemplates ?? canCreateCampaign);
+  const canViewAdvancedReports = Boolean(user?.capabilities?.canViewAdvancedReports ?? (isLegacyUser || isAdmin || !isMatrixPlan || user?.planId === 'SCALE'));
+  const isRestrictedTab = (!canCreateCampaign && ['campaigns', 'history', 'templates', 'whatsapp'].includes(requestedTab))
+    || (!canUseCrm && requestedTab === 'opportunities')
+    || (!canViewAdvancedReports && requestedTab === 'results');
+  const activeTab = isHydrated && user && isRestrictedTab
+    ? (canUseCrm ? 'opportunities' : canUseSearch ? 'search' : 'billing')
+    : requestedTab;
 
   // Obtenção de Leads no Modal de Campanha
   const [leadSourceMode, setLeadSourceMode] = useState<'search' | 'upload'>('search');
@@ -431,6 +444,7 @@ export default function Dashboard() {
   const isSubscriptionActive = useMemo(() => {
     if (!user) return false;
     if (user.role === 'ADMIN' || user.subscriptionStatus === 'LIFETIME') return true;
+    if (user.planId === 'FREE' && user.entitlementVersion === 'MATRIX' && user.subscriptionStatus === 'ACTIVE') return true;
     if (user.subscriptionStatus === 'ACTIVE' || user.subscriptionStatus === 'CANCELED') {
       if (!user.subscriptionExpiresAt) return false;
       if (clientTime === null) return user.subscriptionStatus === 'ACTIVE';
@@ -1378,7 +1392,7 @@ export default function Dashboard() {
 
           {/* Navegação */}
           <nav className="space-y-1.5">
-            <button
+            {canCreateCampaign && <button
               onClick={() => {
                 setActiveTab('campaigns');
                 setIsMobileMenuOpen(false);
@@ -1396,7 +1410,7 @@ export default function Dashboard() {
               <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-white/[0.06] text-[var(--studio-muted)]">
                 {campaigns.length}
               </span>
-            </button>
+            </button>}
 
             {canUseSearch && (
               <button
@@ -1417,7 +1431,7 @@ export default function Dashboard() {
               </button>
             )}
 
-            <button
+            {canSendCampaign && <button
               onClick={() => {
                 setActiveTab('history');
                 setIsMobileMenuOpen(false);
@@ -1438,13 +1452,12 @@ export default function Dashboard() {
                   {historyStats.totalCompanies}
                 </span>
               )}
-            </button>
+            </button>}
 
-            <button type="button" aria-current={activeTab === 'whatsapp' ? 'page' : undefined} onClick={() => { setActiveTab('whatsapp'); setIsMobileMenuOpen(false); }} className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-medium ${activeTab === 'whatsapp' ? 'bg-white/[0.08] text-[var(--studio-accent)]' : 'text-[var(--studio-muted)] hover:bg-white/[0.03]'}`}><MessageSquare size={15} />WhatsApp</button>
-            <button type="button" onClick={() => { setActiveTab('results'); setIsMobileMenuOpen(false); }} className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-medium ${activeTab === 'results' ? 'bg-white/[0.08] text-[var(--studio-accent)]' : 'text-[var(--studio-muted)] hover:bg-white/[0.03]'}`}><Activity size={15} />Resultados comerciais</button>
-
-            <button type="button" onClick={() => { setActiveTab('opportunities'); setIsMobileMenuOpen(false); }} className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-medium ${activeTab === 'opportunities' ? 'bg-white/[0.08] text-[var(--studio-accent)]' : 'text-[var(--studio-muted)] hover:bg-white/[0.03]'}`}><Users size={15} />Oportunidades e retornos</button>
-            <button type="button" onClick={() => { setActiveTab('templates'); setIsMobileMenuOpen(false); }} className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-medium ${activeTab === 'templates' ? 'bg-white/[0.08] text-[var(--studio-accent)]' : 'text-[var(--studio-muted)] hover:bg-white/[0.03]'}`}><BookOpen size={15} />Meus modelos</button>
+            {canSendCampaign && <button type="button" aria-current={activeTab === 'whatsapp' ? 'page' : undefined} onClick={() => { setActiveTab('whatsapp'); setIsMobileMenuOpen(false); }} className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-medium ${activeTab === 'whatsapp' ? 'bg-white/[0.08] text-[var(--studio-accent)]' : 'text-[var(--studio-muted)] hover:bg-white/[0.03]'}`}><MessageSquare size={15} />WhatsApp</button>}
+            {canViewAdvancedReports && <button type="button" onClick={() => { setActiveTab('results'); setIsMobileMenuOpen(false); }} className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-medium ${activeTab === 'results' ? 'bg-white/[0.08] text-[var(--studio-accent)]' : 'text-[var(--studio-muted)] hover:bg-white/[0.03]'}`}><Activity size={15} />Resultados comerciais</button>}
+            {canUseCrm && <button type="button" onClick={() => { setActiveTab('opportunities'); setIsMobileMenuOpen(false); }} className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-medium ${activeTab === 'opportunities' ? 'bg-white/[0.08] text-[var(--studio-accent)]' : 'text-[var(--studio-muted)] hover:bg-white/[0.03]'}`}><Users size={15} />CRM e vendas</button>}
+            {canUseTemplates && <button type="button" onClick={() => { setActiveTab('templates'); setIsMobileMenuOpen(false); }} className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-medium ${activeTab === 'templates' ? 'bg-white/[0.08] text-[var(--studio-accent)]' : 'text-[var(--studio-muted)] hover:bg-white/[0.03]'}`}><BookOpen size={15} />Meus modelos</button>}
 
             {!isLegacyUser && (
               <button
@@ -1617,7 +1630,7 @@ export default function Dashboard() {
           </div>
         )}
 
-        {activeTab === 'campaigns' && <>
+        {activeTab === 'campaigns' && canCreateCampaign && <>
         {/* Cabeçalho e conexão do WhatsApp aparecem somente na visão principal */}
         <div data-dashboard-reveal className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -1882,10 +1895,10 @@ export default function Dashboard() {
         </section>
         </>}
 
-        {activeTab === 'whatsapp' && <div data-dashboard-reveal><WhatsappInbox connected={waStatus?.status === 'CONNECTED'} onCampaign={id => { void openCampaignDetails(id); }} /></div>}
-        {activeTab === 'opportunities' && <div data-dashboard-reveal><CommercialOpportunities onOpenCampaign={id => { void openCampaignDetails(id); }} /></div>}
-        {activeTab === 'templates' && <div data-dashboard-reveal><MessageTemplates /></div>}
-        {activeTab === 'results' && <div data-dashboard-reveal><CommercialResults onOpenCampaign={id => { void openCampaignDetails(id); }} /></div>}
+        {activeTab === 'whatsapp' && canSendCampaign && <div data-dashboard-reveal><WhatsappInbox connected={waStatus?.status === 'CONNECTED'} onCampaign={id => { void openCampaignDetails(id); }} /></div>}
+        {activeTab === 'opportunities' && canUseCrm && <div data-dashboard-reveal><CommercialOpportunities onOpenCampaign={id => { void openCampaignDetails(id); }} /></div>}
+        {activeTab === 'templates' && canUseTemplates && <div data-dashboard-reveal><MessageTemplates /></div>}
+        {activeTab === 'results' && canViewAdvancedReports && <div data-dashboard-reveal><CommercialResults onOpenCampaign={id => { void openCampaignDetails(id); }} /></div>}
         {activeTab === 'settings' && user && <div className="space-y-5">
           <section data-dashboard-reveal className="dash-card rounded-2xl p-5 sm:p-6">
             <div className="flex items-start gap-3">
@@ -1894,12 +1907,12 @@ export default function Dashboard() {
             </div>
           </section>
           <AccountSettingsPanel />
-          <div data-dashboard-reveal className="space-y-3">
+          {user.capabilities?.canUseAi && <div data-dashboard-reveal className="space-y-3">
             <div className="px-1"><p className="studio-eyebrow">PERSONALIZAÇÃO DA IA</p><h3 className="mt-1 text-base font-semibold text-white">Seu perfil profissional</h3><p className="mt-1 text-sm text-[var(--studio-muted)]">Esse contexto orienta as mensagens que a IA prepara para os seus leads.</p></div>
             <ProfessionalProfilePanel key={user.id} userId={user.id} name={user.name} showSummary />
-          </div>
+          </div>}
         </div>}
-        {activeTab === 'campaigns' && (
+        {activeTab === 'campaigns' && canCreateCampaign && (
           <>
             {user && <div data-dashboard-reveal><FirstCampaignGuide userId={user.id} loaded={!isLoading && !syncError}
               connected={waStatus?.status === 'CONNECTED'} hasContacts={totalLeadsGlobal > 0}
@@ -2110,8 +2123,9 @@ export default function Dashboard() {
     {/* VISÃO: BUSCA INTEGRADA DE EMPRESAS (APIFY) */}
     {activeTab === 'search' && (
       <CompanySearchTab
-        onOpenCreateCampaignWithLeads={selection => openNewCampaignModal(selection)}
+        onOpenCreateCampaignWithLeads={canCreateCampaign ? selection => openNewCampaignModal(selection) : undefined}
         campaigns={campaigns.map(c => ({ id: c.id, name: c.name, status: c.status }))}
+        canUseCrm={canUseCrm}
         onRefreshCampaigns={() => {
           fetchCampaigns();
           fetchStatus();
@@ -2386,7 +2400,7 @@ export default function Dashboard() {
 
         <div className="space-y-6">
           <PlansAndCredits />
-          <AiWallet />
+          {user?.capabilities?.canUseAi && <AiWallet />}
         </div>
       </div>
     )}
@@ -3304,8 +3318,8 @@ export default function Dashboard() {
               </div>
 
               {/* Seletor rápido dos 3 planos */}
-              <div className="grid grid-cols-3 gap-2 mb-4">
-                {LANDING_PLANS.map((plan) => {
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-4">
+                {LANDING_PLANS.filter(plan => plan.id !== 'FREE').map((plan) => {
                   const isSelected = plan.id === modalPlan.id;
                   return (
                     <button
@@ -3438,7 +3452,7 @@ export default function Dashboard() {
 
       {/* Paywall Overlay Intransponível: bloqueia visualização e interação para usuários sem assinatura ativa */}
       {isHydrated && user && !isSubscriptionActive && (() => {
-        const activePlan = LANDING_PLANS.find(p => p.id === selectedPaywallPlanId) || LANDING_PLANS[1];
+        const activePlan = LANDING_PLANS.find(p => p.id === selectedPaywallPlanId && p.id !== 'FREE') || LANDING_PLANS.find(p => p.id === 'PRO')!;
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-[var(--studio-bg)]/95 backdrop-blur-2xl animate-in fade-in select-none overflow-y-auto">
@@ -3465,9 +3479,9 @@ export default function Dashboard() {
                   : 'Sua conta ainda não possui uma assinatura ativa para utilizar a plataforma. Selecione o plano ideal abaixo para desbloquear seu acesso imediatamente.'}
               </p>
 
-              {/* Seletor dos 3 Planos Oficiais */}
+              {/* Planos pagos disponíveis */}
               <div className="my-6 grid grid-cols-1 md:grid-cols-3 gap-3 text-left">
-                {LANDING_PLANS.map((plan) => {
+                {LANDING_PLANS.filter(plan => plan.id !== 'FREE').map((plan) => {
                   const isSelected = plan.id === activePlan.id;
                   const isPopular = plan.isPopular;
 

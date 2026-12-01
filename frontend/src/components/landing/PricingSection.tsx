@@ -20,8 +20,7 @@ export function PricingSection() {
           </p>
         </div>
 
-        {/* Grid com os 3 Planos Oficiais */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8 items-stretch max-w-6xl mx-auto">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 items-stretch max-w-7xl mx-auto">
           {LANDING_PLANS.map((plan) => {
             const isPopular = plan.isPopular;
             return (
@@ -47,9 +46,7 @@ export function PricingSection() {
                     <h3 className="text-xl font-bold text-white tracking-tight flex items-center justify-between">
                       <span>{plan.name}</span>
                     </h3>
-                    <p className="text-xs text-[var(--studio-muted)] leading-relaxed min-h-[36px]">
-                      {plan.id === "START" ? "Para começar sua rotina de prospecção." : plan.id === "PRO" ? "Para manter campanhas frequentes." : "Para quem precisa de mais envios e IA."}
-                    </p>
+                    <p className="text-xs text-[var(--studio-muted)] leading-relaxed min-h-[48px]">{plan.description}</p>
 
                     {/* Preço */}
                     <div className="pt-3 flex items-baseline gap-1">
@@ -64,21 +61,21 @@ export function PricingSection() {
                   </div>
 
                   {/* Franquias em Destaque */}
-                  <div className="py-4 border-b border-white/[0.08] grid grid-cols-2 gap-2 text-center">
+                  <div className="py-4 border-b border-white/[0.08] grid grid-cols-1 gap-2 text-center">
                     <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.05]">
-                      <span className="text-[10px] text-[var(--studio-muted)] block uppercase font-mono">Disparos</span>
-                      <span className="text-xs font-bold text-white mt-0.5 block">{plan.monthlyDispatches.split(" ")[0]} /mês</span>
+                      <span className="text-[10px] text-[var(--studio-muted)] block uppercase font-mono">WhatsApp</span>
+                      <span className="text-xs font-bold text-white mt-0.5 block">{plan.monthlyDispatches}</span>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-emerald-500/[0.05] border border-emerald-500/15">
+                    {plan.id !== "FREE" && plan.id !== "START" && <div className="p-2.5 rounded-xl bg-emerald-500/[0.05] border border-emerald-500/15">
                       <span className="text-[10px] text-emerald-400 block uppercase font-mono">Créditos IA</span>
-                      <span className="text-xs font-bold text-emerald-300 mt-0.5 block">{plan.monthlyCredits.split(" ")[0]} IA</span>
-                    </div>
+                      <span className="text-xs font-bold text-emerald-300 mt-0.5 block">{plan.monthlyCredits}</span>
+                    </div>}
                   </div>
 
                   {/* Lista de Recursos */}
                   <div className="py-5 space-y-3">
                     <ul className="space-y-2.5">
-                      {["Campanhas e histórico de contatos", ...(plan.id !== "START" ? ["Importação de listas próprias"] : [])].map((feat, idx) => (
+                      {plan.features.slice(0, 6).map((feat, idx) => (
                         <li key={idx} className="flex items-start gap-2.5 text-xs text-[var(--studio-ink)]">
                           <CheckCircle2 size={15} className="text-emerald-400 shrink-0 mt-0.5" />
                           <span className="leading-relaxed">{feat}</span>
@@ -99,12 +96,12 @@ export function PricingSection() {
                     }`}
                   >
                     <Zap size={15} />
-                    <span>Começar com {plan.name}</span>
+                    <span>{plan.id === "FREE" ? "Criar conta gratuita" : `Começar com ${plan.name}`}</span>
                   </Link>
 
                   <div className="flex items-center justify-center gap-1.5 text-[11px] text-[var(--studio-muted)] text-center">
                     <ShieldCheck size={13} className="text-emerald-400" />
-                    <span>Acesso após confirmação do pagamento</span>
+                    <span>{plan.id === "FREE" ? plan.paymentNote : "Acesso após confirmação do pagamento"}</span>
                   </div>
                 </div>
               </div>
