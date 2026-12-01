@@ -1,6 +1,6 @@
 import { prisma } from '../lib/prisma';
 import { Prisma } from '@prisma/client';
-import { isUserUnlimited, isLegacyPlan, getPlanById, hasUnlimitedDispatches } from '../config/plans';
+import { isUserUnlimited, isLegacyPlan, getPlanById, getUserCapabilities, hasUnlimitedDispatches } from '../config/plans';
 
 function getCycleKey(user: { cycleResetAt?: Date | null; createdAt?: Date }): string {
   if (user.cycleResetAt) {
@@ -21,6 +21,9 @@ export class QuotaService {
     role?: string | null;
     planId?: string | null;
     subscriptionStatus?: string | null;
+    entitlementVersion?: string | null;
+    isPilotTrial?: boolean | null;
+    subscriptionExpiresAt?: Date | string | null;
     monthlyDispatchQuota?: number | null;
     dispatchesUsedInCycle?: number | null;
   }): Promise<{
@@ -41,6 +44,9 @@ export class QuotaService {
           role: true,
           planId: true,
           subscriptionStatus: true,
+          entitlementVersion: true,
+          isPilotTrial: true,
+          subscriptionExpiresAt: true,
           monthlyDispatchQuota: true,
           dispatchesUsedInCycle: true,
         }
@@ -62,6 +68,10 @@ export class QuotaService {
       return { allowed: false, reason: 'Usuário não encontrado.' };
     }
 
+    if (!getUserCapabilities(user).canSendCampaign) {
+      return { allowed: false, reason: 'Seu plano não permite disparos automáticos pelo WhatsApp.' };
+    }
+
     if (hasUnlimitedDispatches(user)) {
       return {
         allowed: true,
@@ -73,9 +83,10 @@ export class QuotaService {
 
     // Identifica a cota configurada no plano
     const plan = getPlanById(user.planId);
+    const capabilities = getUserCapabilities(user);
     const quota = (user.monthlyDispatchQuota && user.monthlyDispatchQuota > 0)
       ? user.monthlyDispatchQuota
-      : (plan ? plan.monthlyDispatches : 0);
+      : (capabilities.isPilotTrial ? (plan?.legacyMonthlyDispatches ?? plan?.monthlyDispatches ?? 1000) : (plan ? plan.monthlyDispatches : 0));
     const used = user.dispatchesUsedInCycle || 0;
 
     if (quota > 0 && used >= quota) {
@@ -129,6 +140,9 @@ export class QuotaService {
           role: true,
           planId: true,
           subscriptionStatus: true,
+          entitlementVersion: true,
+          isPilotTrial: true,
+          subscriptionExpiresAt: true,
           monthlyDispatchQuota: true,
           dispatchesUsedInCycle: true,
           cycleResetAt: true,
@@ -138,6 +152,10 @@ export class QuotaService {
 
       if (!user) {
         return { allowed: false, reason: 'Usuário não encontrado.' };
+      }
+
+      if (!getUserCapabilities(user).canSendCampaign) {
+        return { allowed: false, reason: 'Seu plano não permite disparos automáticos pelo WhatsApp.' };
       }
 
       const cycleKey = getCycleKey(user);
@@ -202,7 +220,7 @@ export class QuotaService {
       const plan = getPlanById(user.planId);
       const quota = (user.monthlyDispatchQuota && user.monthlyDispatchQuota > 0)
         ? user.monthlyDispatchQuota
-        : (plan ? plan.monthlyDispatches : 1500);
+        : (getUserCapabilities(user).isPilotTrial ? (plan?.legacyMonthlyDispatches ?? plan?.monthlyDispatches ?? 1000) : (plan ? plan.monthlyDispatches : 1500));
 
       // 4. Incremento condicional atômico: só incrementa se used < quota
       const updatedRows: Array<{ dispatchesUsedInCycle: number; monthlyDispatchQuota: number }> =

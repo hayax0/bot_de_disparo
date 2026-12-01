@@ -33,6 +33,7 @@ type Catalog = {
   currentPlan: Plan | null;
   isUnlimited: boolean;
   isLegacy: boolean;
+  legacyEntitlementsPreserved?: boolean;
   dispatch: {
     quota?: number;
     used?: number;
@@ -127,6 +128,8 @@ export function PlansAndCredits() {
                 ? 'Acesso Vitalício Completo'
                 : `Plano ${catalog.currentPlan?.name ?? 'Essencial'}`}
             </h2>
+
+            {catalog.legacyEntitlementsPreserved && <p className="text-xs text-emerald-300">As condições de acesso anteriores desta conta foram preservadas.</p>}
 
             {catalog.isUnlimited ? (
               <p className="text-sm text-[var(--studio-muted)]">

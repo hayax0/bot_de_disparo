@@ -31,6 +31,8 @@ model User {
   updatedAt             DateTime  @updatedAt
 
   planId                String?   // START, PRO, SCALE, LEGACY_DAVI, ADMIN_LIFETIME
+  entitlementVersion    String    @default("LEGACY") // LEGACY preserva permissões existentes; MATRIX aplica a nova matriz comercial
+  isPilotTrial          Boolean   @default(false) // acesso completo temporário para contas de teste autorizadas
   monthlyDispatchQuota  Int       @default(0) // 0 = sem restrição por plano ou administrado
   dispatchesUsedInCycle Int       @default(0)
   cycleResetAt          DateTime?
@@ -619,6 +621,8 @@ model CommercialContact {
   id            String @id @default(uuid())
   workspaceId   String
   phone         String
+  title         String?
+  sourceSearchResultId String? @unique
   stage         CommercialStage @default(UNCLASSIFIED)
   notes         String @default("") @db.Text
   meetingBooked Boolean @default(false)

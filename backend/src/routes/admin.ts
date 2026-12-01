@@ -143,6 +143,7 @@ router.get('/users', validateQuery(listUsersQuerySchema), async (req: Request, r
           role: true,
           subscriptionStatus: true,
           subscriptionExpiresAt: true,
+          isPilotTrial: true,
           createdAt: true,
           updatedAt: true,
           workspaces: {
@@ -177,6 +178,7 @@ router.get('/users', validateQuery(listUsersQuerySchema), async (req: Request, r
         role: u.role,
         subscriptionStatus: u.subscriptionStatus,
         subscriptionExpiresAt: u.subscriptionExpiresAt,
+        isPilotTrial: u.isPilotTrial,
         createdAt: u.createdAt,
         updatedAt: u.updatedAt,
         stats: {
@@ -207,7 +209,8 @@ router.get('/users', validateQuery(listUsersQuerySchema), async (req: Request, r
 const updateUserStatusSchema = z.object({
   subscriptionStatus: z.enum(['ACTIVE', 'INACTIVE', 'LIFETIME', 'PAST_DUE', 'CANCELED']).optional(),
   role: z.enum(['USER', 'ADMIN']).optional(),
-  extendDays: z.number().int().min(1).max(3650).optional()
+  extendDays: z.number().int().min(1).max(3650).optional(),
+  isPilotTrial: z.boolean().optional()
 });
 
 router.patch(
@@ -218,9 +221,9 @@ router.patch(
       const currentAdminId = req.user!.userId;
       const rawUserId = req.params.userId;
       const userId = Array.isArray(rawUserId) ? rawUserId[0] : String(rawUserId);
-      const { subscriptionStatus, role, extendDays } = req.body;
+      const { subscriptionStatus, role, extendDays, isPilotTrial } = req.body;
 
-      if (!subscriptionStatus && !role && !extendDays) {
+      if (!subscriptionStatus && !role && !extendDays && isPilotTrial === undefined) {
         return res.status(400).json({ error: 'Informe ao menos um campo para alteração.' });
       }
 
@@ -264,6 +267,14 @@ router.patch(
         updateData.subscriptionStatus = 'ACTIVE';
       }
 
+      if (isPilotTrial !== undefined) {
+        if (isPilotTrial && (!targetUser.subscriptionExpiresAt || targetUser.subscriptionExpiresAt <= new Date() || targetUser.role === 'ADMIN' || role === 'ADMIN')) {
+          return res.status(400).json({ error: 'Para marcar como teste, a conta precisa ser de usuário e ter um acesso ativo com vencimento futuro. A validade atual será preservada.' });
+        }
+        updateData.isPilotTrial = isPilotTrial;
+        if (isPilotTrial) updateData.entitlementVersion = 'MATRIX';
+      }
+
       const updatedUser = await prisma.user.update({
         where: { id: userId },
         data: updateData,
@@ -274,6 +285,7 @@ router.patch(
           role: true,
           subscriptionStatus: true,
           subscriptionExpiresAt: true,
+          isPilotTrial: true,
           updatedAt: true
         }
       });

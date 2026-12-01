@@ -7,6 +7,7 @@ import { ENV } from '../config/env';
 import { messageQueue } from '../services/queue';
 import { temWebsiteValido, gerarPreviaMensagem, validarTemplateMensagem } from '../services/ProposalEngine';
 import { authenticate, requireActiveSubscription } from '../middlewares/auth';
+import { requirePlanCapability } from '../middlewares/planAccess';
 import { WhatsappManager } from '../services/WhatsappManager';
 import { commercialInputSchema, commercialFilterSchema, commercialListSchema, commercialSalesSchema, listCommercialContacts, commercialLeadFilter, commercialForPhones, commercialPhone, emptyCommercial, readCommercial, updateCommercial, commercialMetrics, commercialSales, CommercialError } from '../services/CommercialContacts';
 import { createSendReview, CampaignReviewError } from '../services/CampaignSendReview';
@@ -24,7 +25,7 @@ const requireUploadPermission = async (req: Request, res: Response, next: Functi
   try {
     const user = await prisma.user.findUnique({
       where: { id: req.user!.userId },
-      select: { role: true, planId: true }
+      select: { role: true, planId: true, entitlementVersion: true, isPilotTrial: true, subscriptionStatus: true, subscriptionExpiresAt: true }
     });
     const caps = getUserCapabilities(user);
     if (!caps.canUpload) {
@@ -72,6 +73,15 @@ const upload = multer({
 });
 
 router.use(authenticate);
+router.use(requireActiveSubscription);
+router.use((req, res, next) => {
+  const capability = req.path === '/commercial-metrics'
+    ? 'canViewAdvancedReports'
+    : ['/commercial-sales', '/commercial-contacts'].includes(req.path) || /^\/[^/]+\/leads\/[^/]+\/commercial$/.test(req.path)
+      ? 'canUseCrm'
+      : 'canCreateCampaign';
+  return requirePlanCapability(capability)(req, res, next);
+});
 
 function computeCampaignStats(
   campaign: {
