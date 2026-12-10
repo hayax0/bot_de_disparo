@@ -8,6 +8,7 @@ import axios from 'axios';
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/store/useAuth';
 import { api } from '@/lib/api';
+import { trackEvent } from '@/lib/analytics';
 import { LANDING_PLANS } from '@/lib/constants';
 import { RegistrationChallenge } from './RegistrationChallenge';
 import { RegistrationPreview } from './RegistrationPreview';
@@ -72,6 +73,7 @@ function RegisterForm() {
     try {
       if (action === 'code') {
         await api.post('/auth/register/code', { email: cleanEmail, ...challenge });
+        trackEvent('signup_code_requested', selectedPlan.id);
         setCode('');
         setCooldown(60);
         setConfirming(true);
@@ -82,6 +84,7 @@ function RegisterForm() {
         email: cleanEmail, name: name.trim(), password, termsAccepted,
         verificationCode: code, planId: selectedPlan.id, ...challenge,
       });
+      trackEvent('signup_completed', selectedPlan.id);
       setAuth(data.token, data.user);
       localStorage.setItem('last_selected_plan', selectedPlan.id);
       if (selectedPlan.id === 'FREE') {

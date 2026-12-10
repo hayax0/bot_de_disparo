@@ -4,8 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, BarChart3, Users } from 'lucide-react';
 import { AdminTab } from '@/components/dashboard/AdminTab';
+import { SiteAnalyticsPanel } from '@/components/dashboard/SiteAnalyticsPanel';
 import { useAuth } from '@/store/useAuth';
 
 interface ToastItem {
@@ -18,6 +19,7 @@ export default function AdminPage() {
   const router = useRouter();
   const { token, user, isHydrated, hydrate } = useAuth();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [section, setSection] = useState<'accounts' | 'traffic'>('accounts');
 
   useEffect(() => { hydrate(); }, [hydrate]);
   useEffect(() => {
@@ -49,7 +51,19 @@ export default function AdminPage() {
           </div>
         </header>
 
-        <AdminTab userRole={user.role} currentUserId={user.id} addToast={addToast} />
+        <nav aria-label="Seções do painel administrativo" className="flex w-fit gap-1 rounded-xl border border-white/[0.08] bg-white/[0.02] p-1">
+          {([
+            ['accounts', 'Contas', Users],
+            ['traffic', 'Tráfego do site', BarChart3],
+          ] as const).map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={section === id} onClick={() => setSection(id)}
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] ${section === id ? 'dash-btn-primary' : 'text-[var(--studio-muted)] hover:bg-white/[0.05] hover:text-white'}`}>
+            <Icon size={14} />{label}
+          </button>)}
+        </nav>
+
+        {section === 'accounts'
+          ? <AdminTab userRole={user.role} currentUserId={user.id} addToast={addToast} />
+          : <SiteAnalyticsPanel addToast={addToast} />}
       </div>
 
       <div className="fixed bottom-5 right-5 z-50 flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2" aria-live="polite">
