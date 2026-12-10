@@ -9,7 +9,7 @@ export function generateStaticParams() {
   return CONTENT_PAGES.map((page) => ({ slug: page.path.slice(1).split("/") }));
 }
 
-export async function GET(_request: Request, ctx: RouteContext<"/md/[...slug]">) {
+export async function GET(_request: Request, ctx: { params: Promise<{ slug: string[] }> }) {
   const { slug } = await ctx.params;
   const page = CONTENT_PAGES.find((item) => item.path === `/${slug.join("/")}`);
   if (!page) return new Response("Not found", { status: 404 });

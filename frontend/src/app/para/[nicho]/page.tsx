@@ -13,13 +13,13 @@ function findPage(nicho: string) {
   return CONTENT_PAGES.find((page) => page.path === `/para/${nicho}`);
 }
 
-export async function generateMetadata({ params }: PageProps<"/para/[nicho]">): Promise<Metadata> {
+export async function generateMetadata({ params }: { params: Promise<{ nicho: string }> }): Promise<Metadata> {
   const { nicho } = await params;
   const page = findPage(nicho);
   return page ? contentPageMetadata(page) : {};
 }
 
-export default async function NichoPage({ params }: PageProps<"/para/[nicho]">) {
+export default async function NichoPage({ params }: { params: Promise<{ nicho: string }> }) {
   const { nicho } = await params;
   const page = findPage(nicho);
   if (!page) notFound();
