@@ -73,7 +73,8 @@ const upload = multer({
 });
 
 router.use(authenticate);
-router.use(requireActiveSubscription);
+// Assinatura ativa é exigida por rota (criar, importar, agendar, iniciar, IA); leitura e
+// organização seguem liberadas a assinantes vencidos. O plano é validado aqui para todas.
 router.use((req, res, next) => {
   const capability = req.path === '/commercial-metrics'
     ? 'canViewAdvancedReports'

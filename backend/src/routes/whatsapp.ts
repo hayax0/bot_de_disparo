@@ -8,7 +8,7 @@ import { requirePlanCapability } from '../middlewares/planAccess';
 const router = Router();
 
 router.use(authenticate);
-router.use(requireActiveSubscription);
+// Assinatura ativa é exigida por rota (conectar, parear, responder no inbox).
 router.use(requirePlanCapability('canConnectWhatsapp'));
 router.use('/inbox', whatsappInboxRouter);
 

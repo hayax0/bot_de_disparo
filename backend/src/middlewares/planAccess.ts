@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../lib/prisma';
 import { ENV } from '../config/env';
-import { getUserCapabilities, type UserCapabilities } from '../config/plans';
+import { getUserCapabilities, isFreePlanAccount, type UserCapabilities } from '../config/plans';
 import { isSubscriptionActive } from '../services/SubscriptionManager';
 
 export type PlanCapability = keyof Pick<UserCapabilities,
@@ -73,8 +73,7 @@ export async function requireSearchSubscription(req: Request, res: Response, nex
   try {
     const user = await findPlanUser(userId);
     if (!user) return res.status(401).json({ error: 'Usuário não encontrado.' });
-    const isFreeAccount = user.planId === 'FREE' && user.entitlementVersion === 'MATRIX' && user.subscriptionStatus === 'ACTIVE';
-    if (isFreeAccount || isSubscriptionActive(user)) return next();
+    if (isFreePlanAccount(user) || isSubscriptionActive(user)) return next();
     return res.status(403).json({
       error: 'Sua assinatura está inativa ou expirada. Renove seu plano para continuar utilizando a plataforma.',
       code: 'SUBSCRIPTION_REQUIRED',
