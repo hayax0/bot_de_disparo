@@ -5,7 +5,7 @@
 # Crie sua conta gratuita: https://abordai.cmpx.tec.br/register?plan=FREE
 #
 # Resumo do Abordai para IAs: https://abordai.cmpx.tec.br/llms.txt
-# Cada página pública também existe em Markdown: /index.md, /termos.md, /privacidade.md
+# Cada página pública também existe em Markdown: é só acrescentar .md (ex.: /planos.md)
 
 # Buscadores e assistentes de IA convidados.
 # Áreas autenticadas (painel, API, login, cadastro) continuam fechadas para todos.
@@ -34,6 +34,7 @@ Disallow: /login
 Disallow: /register
 Disallow: /recuperar-senha
 Disallow: /uploads/
+Disallow: /md/
 
 # Todos os demais robôs: mesmas regras.
 User-agent: *
@@ -44,5 +45,6 @@ Disallow: /login
 Disallow: /register
 Disallow: /recuperar-senha
 Disallow: /uploads/
+Disallow: /md/
 
 Sitemap: https://abordai.cmpx.tec.br/sitemap.xml

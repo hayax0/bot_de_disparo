@@ -1,5 +1,6 @@
 import { MetadataRoute } from 'next';
 import { SITE_URL } from '@/lib/publicMarkdown';
+import { CONTENT_PAGES } from '@/lib/content/pages';
 
 /**
  * Páginas públicas indexáveis. Áreas autenticadas (/dashboard, /login, /register,
@@ -25,8 +26,16 @@ const PUBLIC_PAGES: Array<{
   { path: '/privacidade', lastModified: '2026-12-10', changeFrequency: 'yearly', priority: 0.3 },
 ];
 
+// Guia, planos e páginas por nicho: datas vêm de src/lib/content/pages.ts.
+const CONTENT_SITEMAP: typeof PUBLIC_PAGES = CONTENT_PAGES.map((page) => ({
+  path: page.path,
+  lastModified: page.lastModified,
+  changeFrequency: 'monthly',
+  priority: page.path === '/planos' || page.path === '/prospeccao-whatsapp' ? 0.8 : 0.6,
+}));
+
 export default function sitemap(): MetadataRoute.Sitemap {
-  return PUBLIC_PAGES.map(({ path, lastModified, changeFrequency, priority }) => ({
+  return [...PUBLIC_PAGES, ...CONTENT_SITEMAP].map(({ path, lastModified, changeFrequency, priority }) => ({
     url: path === '/' ? SITE_URL : `${SITE_URL}${path}`,
     lastModified,
     changeFrequency,
