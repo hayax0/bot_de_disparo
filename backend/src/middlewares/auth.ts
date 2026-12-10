@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { prisma } from '../lib/prisma';
 import { ENV } from '../config/env';
 import { isSubscriptionActive } from '../services/SubscriptionManager';
+import { isFreePlanAccount } from '../config/plans';
 
 export interface AuthenticatedUser {
   userId: string;
@@ -138,6 +139,8 @@ export async function requireActiveSubscription(req: Request, res: Response, nex
         id: true,
         email: true,
         role: true,
+        planId: true,
+        entitlementVersion: true,
         subscriptionStatus: true,
         subscriptionExpiresAt: true,
       }
@@ -152,7 +155,8 @@ export async function requireActiveSubscription(req: Request, res: Response, nex
     }
 
     if (!isSubscriptionActive(user)) {
-      if (user.subscriptionStatus === 'ACTIVE') {
+      // A conta gratuita não tem vencimento: bloqueia aqui, mas preserva o ACTIVE que libera as buscas grátis.
+      if (user.subscriptionStatus === 'ACTIVE' && !isFreePlanAccount(user)) {
         await prisma.user.update({
           where: { id: user.id },
           data: { subscriptionStatus: 'PAST_DUE' }

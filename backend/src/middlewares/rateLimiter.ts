@@ -91,3 +91,17 @@ export const accountSettingsLimiter = createStandardLimiter({
   max: 12,
   keyGenerator: (req: Request) => req.user?.userId || req.ip || req.socket.remoteAddress || 'unknown-user',
 });
+
+// Analytics do site público: um visitante gera ~1 page view + 4 pings por minuto.
+export const analyticsCollectLimiter = createStandardLimiter({
+  windowMs: 60 * 1000,
+  max: 120,
+  keyGenerator: (req: Request) => req.ip || req.socket.remoteAddress || 'unknown-ip',
+});
+
+// Crawlers chegam pelo proxy do Next (mesmo IP interno), por isso o limite é maior.
+export const analyticsCrawlerLimiter = createStandardLimiter({
+  windowMs: 60 * 1000,
+  max: 600,
+  keyGenerator: (req: Request) => req.ip || req.socket.remoteAddress || 'unknown-ip',
+});

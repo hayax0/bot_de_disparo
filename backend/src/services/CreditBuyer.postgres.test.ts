@@ -71,8 +71,13 @@ test('Recargas: comprador sem assinatura e reembolso anterior ao cadastro', asyn
     const after = await prisma.user.findUniqueOrThrow({ where: { email } });
     assert.equal(after.id, before.id);
     assert.ok(after.emailVerifiedAt);
-    assert.equal(after.subscriptionStatus, 'INACTIVE');
+    // Cadastro sem plano escolhido cria a conta gratuita (ACTIVE sem vencimento só libera as
+    // buscas grátis); a compra de créditos continua sem ativar assinatura paga.
+    assert.equal(after.planId, 'FREE');
+    assert.equal(after.entitlementVersion, 'MATRIX');
+    assert.equal(after.subscriptionStatus, 'ACTIVE');
     assert.equal(after.subscriptionExpiresAt, null);
+    assert.equal(after.subscriptionStartedAt, null);
     const summary = await CreditWalletService.getWalletSummary(after.id);
     assert.equal(summary.purchasedBalance, 100);
     assert.equal(summary.isActiveSubscription, false);

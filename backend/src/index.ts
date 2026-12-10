@@ -42,6 +42,8 @@ import contactsRoutes from './routes/contacts';
 import adminRoutes from './routes/admin';
 import searchRoutes from './routes/search';
 import integrationRoutes from './routes/integrations';
+import analyticsRoutes from './routes/analytics';
+import { purgeOldAnalytics } from './services/analytics/AnalyticsIngest';
 import { campaignWorker, recoverOrphanedLeads, backfillDispatchHistory } from './services/CampaignRunner';
 import { recoverInboxReplies } from './services/WhatsappInboxWorker';
 import { recoverScheduledCampaigns } from './services/CampaignScheduleService';
@@ -109,6 +111,7 @@ app.use('/api/integrations', integrationRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/account', accountRoutes);
 app.use('/api/templates', templatesRoutes);
+app.use('/api/analytics', analyticsRoutes);
 
 // Health check — Liveness probe (processo está vivo e respondendo)
 app.get('/api/health/live', (req, res) => {
@@ -262,6 +265,12 @@ const scheduledCampaignRecoveryTimer = setInterval(async () => {
 }, 30_000);
 scheduledCampaignRecoveryTimer.unref();
 
+// Retenção do analytics do site: apaga dados brutos com mais de 13 meses, uma vez por dia.
+const purgeAnalytics = () => purgeOldAnalytics(prisma).catch(error => Sentry.captureException(error));
+const analyticsPurgeTimer = setInterval(purgeAnalytics, 24 * 3600 * 1000);
+analyticsPurgeTimer.unref();
+setTimeout(purgeAnalytics, 60_000).unref();
+
 // ── Graceful shutdown ─────────────────────────────────────────────
 // Fecha tudo na ordem correta para não corromper a sessão do WhatsApp
 // (lock do Chromium) nem deixar jobs do BullMQ em estado inconsistente.
@@ -271,6 +280,7 @@ async function gracefulShutdown(signal: string) {
   shuttingDown = true;
   clearInterval(followupRecoveryTimer);
   clearInterval(scheduledCampaignRecoveryTimer);
+  clearInterval(analyticsPurgeTimer);
   console.log(`[SHUTDOWN] Recebido ${signal}. Encerrando com segurança...`);
 
   const forceExit = setTimeout(() => {

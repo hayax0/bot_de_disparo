@@ -122,7 +122,7 @@ test('CommercialIntegration PostgreSQL: Validacao dos 4 Bloqueadores no Banco Re
       event_id: 'evt_new_user_1',
       data: {
         id: 'tx_new_user_1',
-        offer_id: '1165260', // Plano START (1.000 disparos, 50 créditos)
+        offer_id: '1165260', // Plano START (matriz nova: sem disparos nem créditos de IA)
         customer: { email: 'atomic_new@test.local', name: 'Novo Cliente' }
       }
     };
@@ -132,11 +132,13 @@ test('CommercialIntegration PostgreSQL: Validacao dos 4 Bloqueadores no Banco Re
 
     const newUser = await testPrisma.user.findUniqueOrThrow({ where: { email: 'atomic_new@test.local' } });
     assert.equal(newUser.planId, 'START');
-    assert.equal(newUser.monthlyDispatchQuota, 1000);
+    // Conta nova nasce na matriz de recursos: Essencial não inclui disparos nem créditos de IA.
+    assert.equal(newUser.entitlementVersion, 'MATRIX');
+    assert.equal(newUser.monthlyDispatchQuota, 0);
     assert.equal(newUser.dispatchesUsedInCycle, 0);
 
     const newWallet = await testPrisma.creditWallet.findUnique({ where: { userId: newUser.id } });
-    assert.equal(newWallet?.monthlyBalance, 50);
+    assert.equal(newWallet?.monthlyBalance ?? 0, 0);
 
     // 1.3 Renovação de plano existente
     const renewPayload = {
