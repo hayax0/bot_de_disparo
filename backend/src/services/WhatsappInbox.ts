@@ -1,4 +1,4 @@
-import { jidDecode, type BaileysEventMap } from '@whiskeysockets/baileys';
+import type { BaileysEventMap } from '@whiskeysockets/baileys';
 import type { Prisma, WhatsappConversation } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { commercialPhone, lockCommercialContact } from './CommercialContacts';
@@ -10,9 +10,9 @@ export const inboxJobId = (id: string) => `inbox_${id}`;
 
 export function directWhatsappPhone(jid: string | null | undefined) {
   if (!jid) return null;
-  const decoded = jidDecode(jid);
-  if (decoded?.server !== 's.whatsapp.net' || !/^\d{10,15}$/.test(decoded.user)) return null;
-  return commercialPhone(decoded.user);
+  const match = /^(\d{10,15})(?::\d+)?@s\.whatsapp\.net$/.exec(jid);
+  if (!match) return null;
+  return commercialPhone(match[1]);
 }
 
 export async function isInboxContactBlocked(tx: Prisma.TransactionClient, workspaceId: string, phone: string) {
@@ -27,9 +27,9 @@ export function getInboxMessages(event: BaileysEventMap['messages.upsert'], now 
   // A data de início da conversa é conferida na persistência.
   if (event.requestId) return [];
   return event.messages.flatMap(msg => {
-    const { id, remoteJid, fromMe, senderPn } = msg.key;
+    const { id, remoteJid, fromMe, remoteJidAlt } = msg.key;
     if (!id || !remoteJid || !/@(?:s\.whatsapp\.net|lid)$/.test(remoteJid)) return [];
-    const phone = directWhatsappPhone(remoteJid) || (!fromMe ? directWhatsappPhone(senderPn) : null);
+    const phone = directWhatsappPhone(remoteJid) || (!fromMe ? directWhatsappPhone(remoteJidAlt) : null);
     const media = observedInboxMedia(msg.message);
     const text = msg.message?.conversation ?? msg.message?.extendedTextMessage?.text ?? media?.text ?? '';
     const timestamp = Number(msg.messageTimestamp) * 1000;

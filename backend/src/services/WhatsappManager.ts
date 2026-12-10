@@ -1,15 +1,5 @@
-import makeWASocket, {
-  useMultiFileAuthState,
-  DisconnectReason,
-  fetchLatestBaileysVersion,
-  makeCacheableSignalKeyStore,
-  Browsers,
-  WASocket,
-  proto,
-  CacheStore,
-  generateMessageIDV2
-} from '@whiskeysockets/baileys';
-import type { AnyMessageContent } from '@whiskeysockets/baileys';
+import type { AnyMessageContent, CacheStore, proto, WASocket } from '@whiskeysockets/baileys';
+import { loadBaileys } from '../lib/baileys';
 import pino from 'pino';
 import qrcode from 'qrcode';
 import fs from 'fs';
@@ -267,6 +257,14 @@ export class WhatsappManager {
   }
 
   private static async createClient(workspaceId: string): Promise<WASocket> {
+    const {
+      default: makeWASocket,
+      useMultiFileAuthState,
+      DisconnectReason,
+      fetchLatestBaileysVersion,
+      makeCacheableSignalKeyStore,
+      Browsers,
+    } = await loadBaileys();
     const authDir = getAuthDirectory(workspaceId);
     if (!fs.existsSync(authDir)) {
       fs.mkdirSync(authDir, { recursive: true });
@@ -489,6 +487,7 @@ export class WhatsappManager {
     retry = 0,
   ): Promise<void> {
     try {
+      const { proto } = await loadBaileys();
       const lead = await prisma.lead.findFirst({
         where: {
           wppMessageId: messageId,
@@ -763,6 +762,7 @@ export class WhatsappManager {
     }
 
     if (sessions.get(workspaceId) !== client || (await this.getStatus(workspaceId)).status !== 'CONNECTED') throw new Error('WhatsApp não está conectado no momento.');
+    const { generateMessageIDV2 } = await loadBaileys();
     const outgoingId = generateMessageIDV2(client.user?.id);
     // Persiste a intenção e o ID antes de qualquer efeito externo. ACKs precoces já encontram o lead.
     if (beforeSend) await beforeSend(outgoingId, targetChatId, accountId);
@@ -786,7 +786,7 @@ export class WhatsappManager {
         throw new Error('Cliente WhatsApp inválido.');
       }
     } catch (sendErr: any) {
-      console.error(`[WHATSAPP SEND ERROR] Falha ao enviar para ${targetChatId}:`, sendErr?.message || sendErr);
+      console.error(`[WHATSAPP SEND ERROR] Falha ao enviar para ${targetChatId} (status=${sendErr?.output?.statusCode ?? 'n/a'}):`, sendErr?.message || sendErr, sendErr?.stack || '');
       throw sendErr;
     }
   }

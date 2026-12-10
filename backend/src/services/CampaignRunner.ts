@@ -1,6 +1,7 @@
 import { Worker, Job, DelayedError } from 'bullmq';
 import { createConnection, messageQueue } from './queue';
 import { prisma } from '../lib/prisma';
+import { Sentry } from '../lib/sentry';
 import { WhatsappManager } from './WhatsappManager';
 import { gerarProposta } from './ProposalEngine';
 import { isSubscriptionActive } from './SubscriptionManager';
@@ -270,6 +271,10 @@ export const campaignWorker = new Worker('message-queue', async (job: Job, token
     console.error(`[WORKER ERROR] Falha ao enviar para o lead ${leadId} (${lead.phone}):`, error?.message || error);
 
     if (sendStarted || sentSuccessfully) {
+      Sentry.captureException(error, {
+        tags: { component: 'campaign-worker', phase: sentSuccessfully ? 'post-send-db' : 'send-in-flight' },
+        extra: { leadId, campaignId, workspaceId, statusCode: error?.output?.statusCode },
+      });
       // O marcador durável também protege retries após crash ou banco indisponível.
       await prisma.lead.updateMany({
         where: { id: leadId, status: { in: ['PENDING', 'QUEUED', 'SENDING'] } },
