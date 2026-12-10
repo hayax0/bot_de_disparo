@@ -21,7 +21,8 @@ const PUBLIC_PAGES: Array<{
   // Landing: planos (inclui o Gratuito), recursos e FAQ.
   { path: '/', lastModified: '2026-12-01', changeFrequency: 'weekly', priority: 1.0 },
   { path: '/termos', lastModified: '2026-10-24', changeFrequency: 'yearly', priority: 0.3 },
-  { path: '/privacidade', lastModified: '2026-10-25', changeFrequency: 'yearly', priority: 0.3 },
+  // Seção 6.1 (métricas de visita do site) adicionada em 2026-12-10.
+  { path: '/privacidade', lastModified: '2026-12-10', changeFrequency: 'yearly', priority: 0.3 },
 ];
 
 export default function sitemap(): MetadataRoute.Sitemap {

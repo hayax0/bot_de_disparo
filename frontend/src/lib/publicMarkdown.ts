@@ -258,6 +258,15 @@ Você, como titular de seus dados cadastrais, possui os seguintes direitos garan
 
 Os dados dos usuários são mantidos enquanto o cadastro estiver ativo na plataforma. Após o encerramento da conta, os dados poderão ser conservados pelo período determinado por lei (como registros de conexão por 6 meses conforme o Art. 15 do Marco Civil da Internet) ou para defesa em processos administrativos e judiciais.
 
+## 6.1. Métricas de Visita do Site
+
+Para entender como as pessoas chegam até nós (por exemplo, por buscadores, redes sociais ou assistentes de IA), o site público mede visitas com uma ferramenta própria, sem cookies e sem enviar dados a terceiros. Registramos a página visitada, o site ou campanha de origem (domínio e parâmetros UTM), o tempo de leitura, o tipo de dispositivo, o navegador e o idioma.
+
+- Não guardamos seu endereço IP: ele é combinado ao navegador num código anônimo que muda a cada 24 horas e não permite identificar você nem ligar visitas de dias diferentes;
+- No seu navegador ficam apenas um identificador de sessão (apagado ao fechar a aba) e a origem do seu primeiro acesso, por até 30 dias, para sabermos se o cadastro veio de uma busca, rede social ou IA;
+- Se o seu navegador enviar o sinal Do Not Track ou Global Privacy Control, nada é registrado; a área logada da plataforma não é medida;
+- Os dados brutos são apagados automaticamente após 13 meses e servem apenas a relatórios agregados, com base no legítimo interesse (Art. 7º, IX, da LGPD).
+
 ## 7. Canal de Privacidade e Encarregado de Dados (DPO)
 
 Para solicitações sobre a LGPD, dúvidas sobre esta política ou requisições de titulares, nosso canal oficial de comunicação é: suporte@cmpx.tec.br
