@@ -239,7 +239,7 @@ Não comercializamos, alugamos nem repassamos dados de usuários ou de leads par
 
 - **Processamento de Pagamentos:** Gateway de pagamentos homologado e certificado PCI-DSS (para liquidação de assinaturas e gestão de cobrança);
 - **Disparo de E-mails Transacionais:** Resend (exclusivamente para confirmações e notificações de conta);
-- **Geração de Mensagens com IA:** Google Gemini recebe o contexto profissional informado, a orientação da campanha e os dados de referência do lead para gerar as abordagens solicitadas. Não inclua informações sensíveis nesses campos.
+- **Geração de Mensagens com IA:** O Motor de IA Integrado da plataforma recebe o contexto profissional informado, a orientação da campanha e os dados de referência do lead para gerar as abordagens solicitadas. Não inclua informações sensíveis nesses campos.
 - **Servidores em Nuvem:** Servidores dedicados protegidos por firewall, com banco de dados PostgreSQL isolado.
 
 ## 5. Direitos do Titular dos Dados (Art. 18 da LGPD)
