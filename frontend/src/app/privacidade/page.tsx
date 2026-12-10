@@ -5,6 +5,10 @@ import { ArrowLeft, ShieldCheck, Lock, Database, UserCheck, Mail } from "lucide-
 export const metadata = {
   title: "Política de Privacidade e Proteção de Dados (LGPD) | Abordai",
   description: "Entenda como a plataforma trata seus dados pessoais e dados de leads em estrita conformidade com a LGPD (Lei nº 13.709/2018).",
+  alternates: {
+    canonical: "/privacidade",
+    types: { "text/markdown": "/privacidade.md" },
+  },
 };
 
 export default function PrivacidadePage() {

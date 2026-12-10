@@ -24,7 +24,7 @@ import {
   updateWorkspaceSchema
 } from '../lib/validation';
 import { PasswordResetService, PasswordResetError } from '../services/PasswordResetService';
-import { getUserCapabilities, getPlanById } from '../config/plans';
+import { getUserCapabilities, getPlanById, isFreePlanAccount } from '../config/plans';
 import { verifyRegistrationTurnstile } from '../middlewares/registrationTurnstile';
 
 const router = Router();
@@ -370,7 +370,7 @@ router.post('/verify-payment', authenticate, async (req: Request, res: Response)
     const active = isSubscriptionActive(user);
 
     // Se no banco ainda consta ACTIVE mas a data já passou, sincroniza para PAST_DUE
-    if (!active && user.subscriptionStatus === 'ACTIVE') {
+    if (!active && user.subscriptionStatus === 'ACTIVE' && !isFreePlanAccount(user)) {
       await prisma.user.update({
         where: { id: user.id },
         data: { subscriptionStatus: 'PAST_DUE' }

@@ -5,6 +5,10 @@ import { ArrowLeft, FileText, AlertTriangle } from "lucide-react";
 export const metadata = {
   title: "Termos de Uso | Abordai",
   description: "Termos e condições gerais de uso da plataforma SaaS de prospecção e disparo de mensagens via WhatsApp.",
+  alternates: {
+    canonical: "/termos",
+    types: { "text/markdown": "/termos.md" },
+  },
 };
 
 export default function TermosPage() {
