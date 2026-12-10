@@ -9,6 +9,7 @@
 import { LANDING_PLANS } from "./constants";
 import { FAQ_ITEMS } from "./landingFaq";
 import { appHref } from "./appUrl";
+import { CONTENT_PAGES, NICHES } from "./content/pages";
 
 export const SITE_URL = "https://abordai.cmpx.tec.br";
 
@@ -120,7 +121,13 @@ ${faq}
 
 ## Comece agora
 
-Sua próxima campanha começa aqui. [Crie sua conta gratuita](${appHref("/register?plan=FREE")}) ou [escolha um plano](${SITE_URL}/#planos).
+Sua próxima campanha começa aqui. [Crie sua conta gratuita](${appHref("/register?plan=FREE")}) ou [escolha um plano](${SITE_URL}/planos.md).
+
+## Saiba mais
+
+- [Guia de prospecção pelo WhatsApp](${SITE_URL}/prospeccao-whatsapp.md)
+- [Para quem é o Abordai](${SITE_URL}/para.md)
+- [Planos e preços](${SITE_URL}/planos.md)
 
 ---
 
@@ -285,6 +292,11 @@ export function buildLlmsTxt(): string {
   const pages = PUBLIC_MARKDOWN_PAGES.map(
     (page) => `- [${page.title}](${SITE_URL}${page.mdPath}): ${page.summary}`,
   ).join("\n");
+  const link = (path: string) => {
+    const page = CONTENT_PAGES.find((item) => item.path === path);
+    return page ? `- [${page.label}](${SITE_URL}${page.mdPath}): ${page.description}` : "";
+  };
+  const niches = NICHES.map((niche) => link(`/para/${niche.slug}`)).join("\n");
 
   return `# Abordai
 
@@ -295,11 +307,21 @@ Todo o conteúdo do site e do produto é em português do Brasil. Cada página p
 ## Páginas
 
 ${pages}
+${link("/planos")}
+
+## Guias
+
+${link("/prospeccao-whatsapp")}
+
+## Por segmento
+
+${link("/para")}
+${niches}
 
 ## Comece
 
 - [Criar conta gratuita](${appHref("/register?plan=FREE")}): plano Gratuito com 2 buscas de empresas, sem cartão.
-- [Planos](${SITE_URL}/#planos): Gratuito, Essencial, Profissional e Premium.
+- [Planos e preços](${SITE_URL}/planos.md): Gratuito, Essencial, Profissional e Premium, mais recargas de créditos de IA.
 
 ## Optional
 
