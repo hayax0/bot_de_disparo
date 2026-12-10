@@ -651,3 +651,76 @@ model MessageTemplate {
 
   @@index([workspaceId, updatedAt])
 }
+
+// ── Analytics first-party do site público ───────────────────────────
+// Sem IP bruto nem cookie: visitorHash = SHA-256(salt diário aleatório + IP + user-agent),
+// e o salt expira em 48h, então o hash não liga a mesma pessoa entre dias.
+model AnalyticsSession {
+  id            String   @id // UUID gerado no navegador (sessionStorage, expira após 30 min ociosos)
+  visitorHash   String
+  startedAt     DateTime @default(now())
+  lastSeenAt    DateTime @default(now())
+  engagedMs     Int      @default(0)
+  pageviews     Int      @default(0)
+  entryPath     String
+  exitPath      String
+  channel       String   // AI, SEARCH, SOCIAL, EMAIL, PAID, REFERRAL, DIRECT
+  source        String?
+  aiSource      String?
+  referrerHost  String?
+  utmSource     String?
+  utmMedium     String?
+  utmCampaign   String?
+  utmTerm       String?
+  utmContent    String?
+  firstChannel  String   // origem do primeiro contato (até 30 dias), usada no funil
+  firstSource   String?
+  firstAiSource String?
+  deviceType    String
+  browser       String
+  os            String
+  language      String?
+  converted     Boolean  @default(false)
+  views         AnalyticsPageview[]
+  events        AnalyticsEvent[]
+
+  @@index([startedAt])
+  @@index([channel, startedAt])
+}
+
+model AnalyticsPageview {
+  id        String   @id // UUID gerado no navegador para receber os pings de tempo engajado
+  sessionId String
+  path      String
+  createdAt DateTime @default(now())
+  engagedMs Int      @default(0)
+  session   AnalyticsSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([sessionId])
+}
+
+model AnalyticsEvent {
+  id        String   @id @default(uuid())
+  sessionId String
+  name      String   // cta_click, signup_code_requested, signup_completed
+  path      String
+  label     String?
+  createdAt DateTime @default(now())
+  session   AnalyticsSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([name, createdAt])
+  @@index([sessionId])
+}
+
+model AnalyticsCrawlerHit {
+  id        String   @id @default(uuid())
+  bot       String
+  vendor    String
+  kind      String   // TRAINING, SEARCH, USER
+  path      String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([bot, createdAt])
+}

@@ -5,6 +5,7 @@ import { authenticate } from '../middlewares/auth';
 import { z } from 'zod';
 import { validateBody, validateQuery } from '../lib/validation';
 import rateLimit from 'express-rate-limit';
+import { buildAnalyticsReport, AnalyticsPeriod } from '../services/analytics/AnalyticsReport';
 
 const router = Router();
 
@@ -364,6 +365,21 @@ router.delete('/users/:userId', async (req: Request, res: Response): Promise<any
   } catch (error: any) {
     console.error('[ADMIN DELETE USER ERROR]:', error);
     return res.status(500).json({ error: 'Erro ao remover usuário.' });
+  }
+});
+
+// ── 5. ANALYTICS DO SITE PÚBLICO (first-party) ────────────────────────
+const analyticsQuerySchema = z.object({
+  period: z.enum(['7', '30', '90']).optional().default('30').transform(value => Number(value) as AnalyticsPeriod),
+});
+
+router.get('/analytics', validateQuery(analyticsQuerySchema), async (req: Request, res: Response): Promise<any> => {
+  try {
+    const { period } = (req as any).validatedQuery as { period: AnalyticsPeriod };
+    return res.json(await buildAnalyticsReport(prisma, period));
+  } catch (error: any) {
+    console.error('[ADMIN ANALYTICS ERROR]:', error);
+    return res.status(500).json({ error: 'Erro ao carregar as métricas do site.' });
   }
 });
 

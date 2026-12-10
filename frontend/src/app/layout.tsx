@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import Script from "next/script";
 import { OFFICIAL_PLAN } from "@/lib/constants";
+import { SiteAnalytics } from "@/components/analytics/SiteAnalytics";
 import "leaflet/dist/leaflet.css";
 import "./globals.css";
 
@@ -118,6 +119,7 @@ export default function RootLayout({
             </Script>
           </>
         )}
+        <SiteAnalytics />
         {children}
       </body>
     </html>
