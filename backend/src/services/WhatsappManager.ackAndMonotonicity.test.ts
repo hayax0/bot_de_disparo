@@ -3,7 +3,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WhatsappManager } from './WhatsappManager';
 import { prisma } from '../lib/prisma';
-import proto from '@whiskeysockets/baileys';
 
 test('ACK Status: SERVER_ACK atualiza lead de SENDING para SENT', async () => {
   const fakeLead = {
