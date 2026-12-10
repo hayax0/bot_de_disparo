@@ -364,17 +364,22 @@ export function getUserCapabilities(user?: {
     };
   }
 
+  // LEGACY preserva o que existia antes da matriz: campanhas, WhatsApp, modelos e CRM
+  // não dependiam de plano (inclusive contas sem planId, como LIFETIME/cortesias); o
+  // acesso pago continua controlado por requireActiveSubscription nas rotas de escrita.
+  // Só o plano gratuito, que nunca teve esses recursos, fica de fora.
+  const keepsLegacyFeatures = !plan?.isFree;
   return {
     canUpload: isAdmin || isLegacy || canUploadPlan,
     canUseSearch: isAdmin || isKnownNewPlan,
     canUseAi: isAdmin || isKnownNewPlan,
-    canUseCrm: isAdmin || isLegacy || isKnownNewPlan,
-    canCreateCampaign: isAdmin || isLegacy || isKnownNewPlan,
-    canSendCampaign: isAdmin || isLegacy || isKnownNewPlan,
-    canConnectWhatsapp: isAdmin || isLegacy || isKnownNewPlan,
-    canScheduleCampaign: isAdmin || isLegacy || isKnownNewPlan,
-    canUseTemplates: isAdmin || isLegacy || isKnownNewPlan,
-    canViewAdvancedReports: isAdmin || isLegacy || isKnownNewPlan,
+    canUseCrm: keepsLegacyFeatures,
+    canCreateCampaign: keepsLegacyFeatures,
+    canSendCampaign: keepsLegacyFeatures,
+    canConnectWhatsapp: keepsLegacyFeatures,
+    canScheduleCampaign: keepsLegacyFeatures,
+    canUseTemplates: keepsLegacyFeatures,
+    canViewAdvancedReports: keepsLegacyFeatures,
     isPilotTrial: false,
     entitlementVersion: 'LEGACY',
     isUnlimited: isAdmin,
@@ -382,6 +387,18 @@ export function getUserCapabilities(user?: {
     isLegacy,
     planId: user.planId || (isLegacy ? 'LEGACY_DAVI' : null),
   };
+}
+
+/**
+ * Conta gratuita: marcada como ACTIVE sem vencimento só para liberar as buscas grátis.
+ * Não é assinatura paga e não deve ser rebaixada para PAST_DUE por falta de vencimento.
+ */
+export function isFreePlanAccount(user?: {
+  planId?: string | null;
+  entitlementVersion?: string | null;
+  subscriptionStatus?: string | null;
+} | null): boolean {
+  return Boolean(user && user.planId === 'FREE' && user.entitlementVersion === 'MATRIX' && user.subscriptionStatus === 'ACTIVE');
 }
 
 export function getCreditPackageById(packageId: string): CreditPackageDefinition | null {

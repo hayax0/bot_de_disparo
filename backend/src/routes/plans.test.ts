@@ -8,7 +8,7 @@ import { prisma } from '../lib/prisma';
 import { ENV } from '../config/env';
 import { mockMethod } from '../test-support/mockMethod';
 import { QuotaService } from '../services/QuotaService';
-import { getUserCapabilities } from '../config/plans';
+import { getUserCapabilities, isFreePlanAccount } from '../config/plans';
 
 async function setup(t: any, overrides = {}) {
   const user = {
@@ -151,6 +151,30 @@ test('matriz nova bloqueia automação no Essencial e preserva todos os recursos
   assert.equal(trial.canSendCampaign, true);
   assert.equal(trial.canConnectWhatsapp, true);
   assert.equal(trial.canViewAdvancedReports, true);
+});
+
+test('LEGACY sem planId (vitalício/cortesia) preserva recursos anteriores à matriz; gratuito segue bloqueado', () => {
+  const lifetime = getUserCapabilities({ role: 'USER', planId: null, subscriptionStatus: 'LIFETIME' });
+  for (const capability of ['canUseCrm', 'canCreateCampaign', 'canSendCampaign', 'canConnectWhatsapp', 'canScheduleCampaign', 'canUseTemplates', 'canViewAdvancedReports'] as const) {
+    assert.equal(lifetime[capability], true, capability);
+  }
+  assert.equal(lifetime.canUseSearch, false, 'busca e IA nunca foram liberadas sem plano');
+  assert.equal(lifetime.canUseAi, false);
+
+  for (const entitlementVersion of ['MATRIX', 'LEGACY']) {
+    const free = getUserCapabilities({ role: 'USER', planId: 'FREE', entitlementVersion, subscriptionStatus: 'ACTIVE' });
+    assert.equal(free.canUseSearch, entitlementVersion === 'MATRIX');
+    for (const capability of ['canUseAi', 'canUseCrm', 'canCreateCampaign', 'canSendCampaign', 'canConnectWhatsapp', 'canScheduleCampaign', 'canUseTemplates', 'canViewAdvancedReports'] as const) {
+      assert.equal(free[capability], false, `${entitlementVersion}:${capability}`);
+    }
+  }
+});
+
+test('isFreePlanAccount reconhece só a conta gratuita da matriz marcada como ACTIVE', () => {
+  assert.equal(isFreePlanAccount({ planId: 'FREE', entitlementVersion: 'MATRIX', subscriptionStatus: 'ACTIVE' }), true);
+  assert.equal(isFreePlanAccount({ planId: 'FREE', entitlementVersion: 'MATRIX', subscriptionStatus: 'PAST_DUE' }), false);
+  assert.equal(isFreePlanAccount({ planId: 'START', entitlementVersion: 'MATRIX', subscriptionStatus: 'ACTIVE' }), false);
+  assert.equal(isFreePlanAccount({ planId: 'FREE', entitlementVersion: 'LEGACY', subscriptionStatus: 'ACTIVE' }), false);
 });
 
 test('rota /plans reconhece exceção do Davi: disparos ilimitados e créditos de IA normais do PRO', async t => {
