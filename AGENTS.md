@@ -1,11 +1,11 @@
 # AGENTS.md — bot_de_disparo (bot-prospeccao-web)
 
-Sistema SaaS de prospecção/disparo de mensagens via WhatsApp (whatsapp-web.js), com painel web.
+Sistema SaaS de prospecção/disparo de mensagens via WhatsApp (Baileys, conexão WebSocket sem navegador), com painel web.
 
 ## Estrutura
 
 ```
-backend/    → API Express + TypeScript + Prisma (PostgreSQL) + BullMQ (Redis) + whatsapp-web.js
+backend/    → API Express + TypeScript + Prisma (PostgreSQL) + BullMQ (Redis) + @whiskeysockets/baileys
 frontend/   → Next.js + Tailwind + Zustand
 docker-compose.production.yml → deploy na VPS (postgres, redis, backend, frontend)
 ```
@@ -48,7 +48,7 @@ cd frontend && npx tsc --noEmit && npm run lint
 - **Envios sempre passam pela fila BullMQ** (`message-queue`). Nunca enviar WhatsApp dentro de request HTTP.
 - **jobId determinístico**: `${campaignId}_${leadId}` — nunca usar `Date.now()` em jobId (quebra idempotência).
 - Conexões Redis **separadas** para Queue / QueueEvents / Worker (ver `backend/src/services/queue.ts`).
-- Sessão WhatsApp: sempre `destroy()` o client ao descartar (evita vazamento de Chromium); locks `Singleton*` devem ser removidos antes de re-inicializar.
+- Sessão WhatsApp (Baileys): descartar um socket sempre via `destroyAndCleanup()` no `WhatsappManager` (chama `socket.end()` e remove do mapa `sessions`) — nunca deixar socket órfão aberto, senão duas conexões disputam a mesma sessão. Credenciais ficam em `.baileys_auth/<workspaceId>`; só apagar essa pasta em desconexão manual/logout (`disconnect()`), nunca em reconexão.
 - Reconexão automática com backoff vive em `WhatsappManager` — não criar retry paralelo.
 - Erros transitórios em jobs **não** marcam lead como `ERROR`; só a tentativa final (ver `CampaignRunner`).
 - Leads `QUEUED` sem job na fila = órfãos; `recoverOrphanedLeads()` roda no boot.
