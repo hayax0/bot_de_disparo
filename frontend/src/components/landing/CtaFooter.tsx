@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { appHref } from "@/lib/appUrl";
 
 export function CtaFooter() {
@@ -27,15 +27,15 @@ export function CtaFooter() {
               <Link
                 href={appHref('/register?plan=FREE')}
                 data-analytics-cta="footer_free_cta"
-                className="w-full sm:w-auto landing-btn-emerald px-8 py-3 text-sm font-semibold flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#08090D] focus-visible:outline-none"
+                className="studio-cta w-full sm:w-auto justify-between sm:justify-center focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#08090D] focus-visible:outline-none"
               >
-                <span>Começar prospecção gratuita</span>
-                <ArrowRight size={15} />
+                Começar prospecção gratuita
+                <span><ArrowUpRight size={19} /></span>
               </Link>
 
               <Link
                 href={appHref('/login')}
-                className="w-full sm:w-auto landing-btn-secondary px-6 py-3 text-sm font-medium flex items-center justify-center focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#08090D] focus-visible:outline-none"
+                className="w-full sm:w-auto min-h-[54px] px-6 rounded-full border border-[var(--studio-line)] bg-white/[0.02] text-sm font-medium text-[var(--studio-ink)] hover:border-emerald-300/25 hover:bg-white/[0.06] transition-colors flex items-center justify-center focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#08090D] focus-visible:outline-none"
               >
                 <span>Já sou cliente (Entrar)</span>
               </Link>
