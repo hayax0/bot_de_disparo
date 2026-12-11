@@ -640,9 +640,18 @@ async function applyCaktoWebhook(
         ...(tempPassword ? { password: tempPassword, authVersion: { increment: 1 } } : {})
       };
 
+      // Contas existentes mantêm as condições antigas mesmo após renovação; contas
+      // novas já nascem MATRIX no cadastro ou na criação direta pelo webhook.
+      const keepLegacyEntitlements = existingUser.entitlementVersion !== 'MATRIX'
+        && Boolean(existingUser.planId && existingUser.planId !== 'FREE');
+
       if (commercial.type === 'PLAN') {
         planUpdateData.planId = commercial.plan!.id;
-        planUpdateData.monthlyDispatchQuota = commercial.plan!.monthlyDispatches;
+        planUpdateData.entitlementVersion = keepLegacyEntitlements ? existingUser.entitlementVersion : 'MATRIX';
+        planUpdateData.isPilotTrial = false;
+        planUpdateData.monthlyDispatchQuota = keepLegacyEntitlements
+          ? commercial.plan!.legacyMonthlyDispatches ?? commercial.plan!.monthlyDispatches
+          : commercial.plan!.monthlyDispatches;
       } else if (commercial.type === 'LEGACY') {
         if (existingUser.planId && !isLegacyPlan(existingUser.planId)) {
           const currentPlan = getPlanById(existingUser.planId);
@@ -682,6 +691,8 @@ async function applyCaktoWebhook(
 
       if (commercial.type === 'PLAN') {
         newUserData.planId = commercial.plan!.id;
+        newUserData.entitlementVersion = 'MATRIX';
+        newUserData.isPilotTrial = false;
         newUserData.monthlyDispatchQuota = commercial.plan!.monthlyDispatches;
       } else if (commercial.type === 'LEGACY') {
         newUserData.planId = 'LEGACY_DAVI';
@@ -695,12 +706,15 @@ async function applyCaktoWebhook(
 
     const effectivePlan = (commercial.type === 'PLAN' ? commercial.plan : null) || getPlanById(targetUser.planId);
     if (effectivePlan && !effectivePlan.isLegacy && !effectivePlan.isUnlimited) {
-      await QuotaService.resetCycleDispatches(targetUser.id, effectivePlan.monthlyDispatches, prisma);
+      const legacyBilling = targetUser.entitlementVersion !== 'MATRIX';
+      const monthlyDispatches = legacyBilling ? effectivePlan.legacyMonthlyDispatches ?? effectivePlan.monthlyDispatches : effectivePlan.monthlyDispatches;
+      const monthlyCredits = legacyBilling ? effectivePlan.legacyMonthlyCredits ?? effectivePlan.monthlyCredits : effectivePlan.monthlyCredits;
+      await QuotaService.resetCycleDispatches(targetUser.id, monthlyDispatches, prisma);
 
-      if (effectivePlan.monthlyCredits > 0) {
+      if (monthlyCredits > 0) {
         await CreditWalletService.grantMonthlyCredits({
           userId: targetUser.id,
-          amount: effectivePlan.monthlyCredits,
+          amount: monthlyCredits,
           expiresAt: newExpiresAt,
           idempotencyKey: cycleFinancialKey,
           description: `Créditos mensais do Plano ${effectivePlan.name}`,
@@ -727,7 +741,7 @@ async function applyCaktoWebhook(
           });
         }
       }
-      console.log(`[CAKTO WEBHOOK] Plano ${effectivePlan.name} ativado/renovado com ${effectivePlan.monthlyDispatches} disparos e ${effectivePlan.monthlyCredits} créditos IA`);
+      console.log(`[CAKTO WEBHOOK] Plano ${effectivePlan.name} ativado/renovado com ${monthlyDispatches} disparos e ${monthlyCredits} créditos IA`);
     } else if (commercial.type === 'LEGACY') {
       const wallet = await CreditWalletService.getOrCreateWallet(targetUser.id, prisma);
       if (wallet && prisma.creditTransaction?.create) {

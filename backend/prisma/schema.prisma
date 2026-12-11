@@ -31,6 +31,8 @@ model User {
   updatedAt             DateTime  @updatedAt
 
   planId                String?   // START, PRO, SCALE, LEGACY_DAVI, ADMIN_LIFETIME
+  entitlementVersion    String    @default("LEGACY") // LEGACY preserva permissões existentes; MATRIX aplica a nova matriz comercial
+  isPilotTrial          Boolean   @default(false) // acesso completo temporário para contas de teste autorizadas
   monthlyDispatchQuota  Int       @default(0) // 0 = sem restrição por plano ou administrado
   dispatchesUsedInCycle Int       @default(0)
   cycleResetAt          DateTime?
@@ -231,6 +233,8 @@ model Campaign {
   scheduleEndMinute   Int      @default(1200) // 20:00 (minutos desde 00:00)
   scheduleDays        String   @default("1,2,3,4,5,6") // Dias da semana: 0=Dom, 1=Seg..6=Sab
   scheduleTimezone    String   @default("America/Sao_Paulo")
+  scheduledAt         DateTime?
+  scheduleError       String?  @db.Text
   recontactAfterDays  Int      @default(30)
   activeSendBatchId   String?
   aiOfferDescription  String?  @db.Text
@@ -617,6 +621,8 @@ model CommercialContact {
   id            String @id @default(uuid())
   workspaceId   String
   phone         String
+  title         String?
+  sourceSearchResultId String? @unique
   stage         CommercialStage @default(UNCLASSIFIED)
   notes         String @default("") @db.Text
   meetingBooked Boolean @default(false)
@@ -644,4 +650,77 @@ model MessageTemplate {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, updatedAt])
+}
+
+// ── Analytics first-party do site público ───────────────────────────
+// Sem IP bruto nem cookie: visitorHash = SHA-256(salt diário aleatório + IP + user-agent),
+// e o salt expira em 48h, então o hash não liga a mesma pessoa entre dias.
+model AnalyticsSession {
+  id            String   @id // UUID gerado no navegador (sessionStorage, expira após 30 min ociosos)
+  visitorHash   String
+  startedAt     DateTime @default(now())
+  lastSeenAt    DateTime @default(now())
+  engagedMs     Int      @default(0)
+  pageviews     Int      @default(0)
+  entryPath     String
+  exitPath      String
+  channel       String   // AI, SEARCH, SOCIAL, EMAIL, PAID, REFERRAL, DIRECT
+  source        String?
+  aiSource      String?
+  referrerHost  String?
+  utmSource     String?
+  utmMedium     String?
+  utmCampaign   String?
+  utmTerm       String?
+  utmContent    String?
+  firstChannel  String   // origem do primeiro contato (até 30 dias), usada no funil
+  firstSource   String?
+  firstAiSource String?
+  deviceType    String
+  browser       String
+  os            String
+  language      String?
+  converted     Boolean  @default(false)
+  views         AnalyticsPageview[]
+  events        AnalyticsEvent[]
+
+  @@index([startedAt])
+  @@index([channel, startedAt])
+}
+
+model AnalyticsPageview {
+  id        String   @id // UUID gerado no navegador para receber os pings de tempo engajado
+  sessionId String
+  path      String
+  createdAt DateTime @default(now())
+  engagedMs Int      @default(0)
+  session   AnalyticsSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([sessionId])
+}
+
+model AnalyticsEvent {
+  id        String   @id @default(uuid())
+  sessionId String
+  name      String   // cta_click, signup_code_requested, signup_completed
+  path      String
+  label     String?
+  createdAt DateTime @default(now())
+  session   AnalyticsSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([name, createdAt])
+  @@index([sessionId])
+}
+
+model AnalyticsCrawlerHit {
+  id        String   @id @default(uuid())
+  bot       String
+  vendor    String
+  kind      String   // TRAINING, SEARCH, USER
+  path      String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([bot, createdAt])
 }

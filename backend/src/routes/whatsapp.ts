@@ -3,10 +3,13 @@ import { WhatsappManager } from '../services/WhatsappManager';
 import { authenticate, requireActiveSubscription } from '../middlewares/auth';
 import { validateBody, whatsappPairSchema } from '../lib/validation';
 import { whatsappInboxRouter } from './whatsappInbox';
+import { requirePlanCapability } from '../middlewares/planAccess';
 
 const router = Router();
 
 router.use(authenticate);
+// Assinatura ativa é exigida por rota (conectar, parear, responder no inbox).
+router.use(requirePlanCapability('canConnectWhatsapp'));
 router.use('/inbox', whatsappInboxRouter);
 
 router.post('/connect', requireActiveSubscription, async (req: Request, res: Response): Promise<any> => {

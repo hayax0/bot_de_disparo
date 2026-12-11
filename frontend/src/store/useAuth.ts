@@ -3,7 +3,16 @@ import { create } from 'zustand';
 export interface UserCapabilities {
   canUpload: boolean;
   canUseSearch: boolean;
-  canUseAI: boolean;
+  canUseAi?: boolean;
+  canUseCrm?: boolean;
+  canCreateCampaign?: boolean;
+  canSendCampaign?: boolean;
+  canConnectWhatsapp?: boolean;
+  canScheduleCampaign?: boolean;
+  canUseTemplates?: boolean;
+  canViewAdvancedReports?: boolean;
+  isPilotTrial?: boolean;
+  entitlementVersion?: string;
   isUnlimited: boolean;
   isLegacy: boolean;
   planId: string | null;
@@ -19,6 +28,8 @@ export interface User {
   email: string;
   role?: string | null;
   planId?: string | null;
+  entitlementVersion?: string | null;
+  isPilotTrial?: boolean;
   subscriptionStatus?: string | null;
   subscriptionExpiresAt?: string | null;
   workspaceId?: string | null;

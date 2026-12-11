@@ -4,7 +4,7 @@ Plataforma SaaS de prospecção comercial, campanhas de WhatsApp e CRM.
 
 ## Estrutura
 
-- `backend/`: API Express + TypeScript, Prisma/PostgreSQL, BullMQ/Redis e integração WhatsApp com Baileys.
+- `backend/`: API Express + TypeScript, Prisma/PostgreSQL, BullMQ/Redis e integração WhatsApp com Baileys (`@whiskeysockets/baileys`, conexão WebSocket sem navegador).
 - `frontend/`: Next.js, React, Tailwind e Zustand.
 - `docker-compose.production.yml`: serviços de produção para PostgreSQL, Redis, backend e frontend.
 
@@ -34,9 +34,10 @@ cd frontend && npx tsc --noEmit && npm run lint
 - Envios de WhatsApp passam pela fila BullMQ `message-queue`; nunca envie mensagens diretamente em uma requisição HTTP.
 - Use o `jobId` determinístico `${campaignId}_${leadId}`; não use `Date.now()` como ID.
 - Mantenha conexões Redis separadas para Queue, QueueEvents e Worker (`backend/src/services/queue.ts`).
-- O ciclo de vida das sessões Baileys, o encerramento de sockets e os locks ficam em `WhatsappManager`; não crie um mecanismo paralelo de retry.
+- Sessão WhatsApp (Baileys): descarte um socket sempre via `destroyAndCleanup()` no `WhatsappManager` (chama `socket.end()` e remove do mapa `sessions`); nunca deixe socket órfão aberto, senão duas conexões disputam a mesma sessão. As credenciais ficam em `.baileys_auth/<workspaceId>` e só são apagadas em desconexão manual/logout (`disconnect()`), nunca em reconexão.
+- A reconexão automática com backoff fica em `WhatsappManager`; não crie um mecanismo paralelo de retry.
 - Falhas transitórias de jobs só marcam o lead como `ERROR` na tentativa final.
-- Leads `QUEUED` sem job são órfãos; o fluxo existente de recuperação deve continuar ativo.
+- Leads `QUEUED` sem job são órfãos; a recuperação (`recoverOrphanedLeads()`, no boot) deve continuar ativa.
 
 ## Observabilidade e ambiente
 

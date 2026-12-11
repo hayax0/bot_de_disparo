@@ -5,6 +5,10 @@ import { authenticate } from '../middlewares/auth';
 import { z } from 'zod';
 import { validateBody, validateQuery } from '../lib/validation';
 import rateLimit from 'express-rate-limit';
+import { buildAnalyticsReport, AnalyticsPeriod } from '../services/analytics/AnalyticsReport';
+import { analyzeSiteAnalytics } from '../services/analytics/AnalyticsAnalyst';
+import { analyticsAnalystLimiter } from '../middlewares/rateLimiter';
+import { Sentry } from '../lib/sentry';
 
 const router = Router();
 
@@ -143,6 +147,7 @@ router.get('/users', validateQuery(listUsersQuerySchema), async (req: Request, r
           role: true,
           subscriptionStatus: true,
           subscriptionExpiresAt: true,
+          isPilotTrial: true,
           createdAt: true,
           updatedAt: true,
           workspaces: {
@@ -177,6 +182,7 @@ router.get('/users', validateQuery(listUsersQuerySchema), async (req: Request, r
         role: u.role,
         subscriptionStatus: u.subscriptionStatus,
         subscriptionExpiresAt: u.subscriptionExpiresAt,
+        isPilotTrial: u.isPilotTrial,
         createdAt: u.createdAt,
         updatedAt: u.updatedAt,
         stats: {
@@ -207,7 +213,8 @@ router.get('/users', validateQuery(listUsersQuerySchema), async (req: Request, r
 const updateUserStatusSchema = z.object({
   subscriptionStatus: z.enum(['ACTIVE', 'INACTIVE', 'LIFETIME', 'PAST_DUE', 'CANCELED']).optional(),
   role: z.enum(['USER', 'ADMIN']).optional(),
-  extendDays: z.number().int().min(1).max(3650).optional()
+  extendDays: z.number().int().min(1).max(3650).optional(),
+  isPilotTrial: z.boolean().optional()
 });
 
 router.patch(
@@ -218,9 +225,9 @@ router.patch(
       const currentAdminId = req.user!.userId;
       const rawUserId = req.params.userId;
       const userId = Array.isArray(rawUserId) ? rawUserId[0] : String(rawUserId);
-      const { subscriptionStatus, role, extendDays } = req.body;
+      const { subscriptionStatus, role, extendDays, isPilotTrial } = req.body;
 
-      if (!subscriptionStatus && !role && !extendDays) {
+      if (!subscriptionStatus && !role && !extendDays && isPilotTrial === undefined) {
         return res.status(400).json({ error: 'Informe ao menos um campo para alteração.' });
       }
 
@@ -264,6 +271,14 @@ router.patch(
         updateData.subscriptionStatus = 'ACTIVE';
       }
 
+      if (isPilotTrial !== undefined) {
+        if (isPilotTrial && (!targetUser.subscriptionExpiresAt || targetUser.subscriptionExpiresAt <= new Date() || targetUser.role === 'ADMIN' || role === 'ADMIN')) {
+          return res.status(400).json({ error: 'Para marcar como teste, a conta precisa ser de usuário e ter um acesso ativo com vencimento futuro. A validade atual será preservada.' });
+        }
+        updateData.isPilotTrial = isPilotTrial;
+        if (isPilotTrial) updateData.entitlementVersion = 'MATRIX';
+      }
+
       const updatedUser = await prisma.user.update({
         where: { id: userId },
         data: updateData,
@@ -274,6 +289,7 @@ router.patch(
           role: true,
           subscriptionStatus: true,
           subscriptionExpiresAt: true,
+          isPilotTrial: true,
           updatedAt: true
         }
       });
@@ -352,6 +368,43 @@ router.delete('/users/:userId', async (req: Request, res: Response): Promise<any
   } catch (error: any) {
     console.error('[ADMIN DELETE USER ERROR]:', error);
     return res.status(500).json({ error: 'Erro ao remover usuário.' });
+  }
+});
+
+// ── 5. ANALYTICS DO SITE PÚBLICO (first-party) ────────────────────────
+const analyticsQuerySchema = z.object({
+  period: z.enum(['7', '30', '90']).optional().default('30').transform(value => Number(value) as AnalyticsPeriod),
+});
+
+router.get('/analytics', validateQuery(analyticsQuerySchema), async (req: Request, res: Response): Promise<any> => {
+  try {
+    const { period } = (req as any).validatedQuery as { period: AnalyticsPeriod };
+    return res.json(await buildAnalyticsReport(prisma, period));
+  } catch (error: any) {
+    console.error('[ADMIN ANALYTICS ERROR]:', error);
+    return res.status(500).json({ error: 'Erro ao carregar as métricas do site.' });
+  }
+});
+
+// Analista de IA: diagnóstico do analytics do site com prioridades (admin-only).
+const analystBodySchema = z.object({
+  period: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional().default(30),
+  question: z.string().trim().max(500, 'A pergunta pode ter no máximo 500 caracteres.').optional().default(''),
+});
+
+router.post('/analytics/insights', analyticsAnalystLimiter, validateBody(analystBodySchema), async (req: Request, res: Response): Promise<any> => {
+  try {
+    const { period, question } = req.body as z.infer<typeof analystBodySchema>;
+    const report = await buildAnalyticsReport(prisma, period as AnalyticsPeriod);
+    const result = await analyzeSiteAnalytics(report, question);
+    return res.json({ period: report.period, question, ...result });
+  } catch (error: any) {
+    const status = typeof error?.statusCode === 'number' ? error.statusCode : 500;
+    if (status >= 500) {
+      console.error('[ADMIN ANALYTICS ANALYST ERROR]:', error?.message || error);
+      Sentry.captureException(error);
+    }
+    return res.status(status).json({ error: status === 500 ? 'Erro ao gerar a análise do site.' : error.message });
   }
 });
 

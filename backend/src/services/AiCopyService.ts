@@ -238,7 +238,7 @@ Gere a mensagem de abordagem personalizada pronta para envio:`;
       where: { id: campaignId, workspaceId, workspace: { userId } },
       include: {
         workspace: {
-          include: { user: { select: { id: true, name: true, role: true, planId: true, professionalProfile: true } } },
+          include: { user: { select: { id: true, name: true, role: true, planId: true, entitlementVersion: true, isPilotTrial: true, subscriptionStatus: true, subscriptionExpiresAt: true, professionalProfile: true } } },
         },
       },
     });
@@ -504,7 +504,7 @@ Gere a mensagem de abordagem personalizada pronta para envio:`;
         campaign: {
           include: {
             workspace: {
-              include: { user: { select: { id: true, name: true, role: true, planId: true, professionalProfile: true } } },
+              include: { user: { select: { id: true, name: true, role: true, planId: true, entitlementVersion: true, isPilotTrial: true, subscriptionStatus: true, subscriptionExpiresAt: true, professionalProfile: true } } },
             },
           },
         },
@@ -1041,7 +1041,7 @@ Gere a mensagem de abordagem personalizada pronta para envio:`;
       where: { id: campaignId, workspaceId, workspace: { userId } },
       include: {
         workspace: {
-          include: { user: { select: { id: true, name: true, role: true, planId: true, professionalProfile: true } } },
+              include: { user: { select: { id: true, name: true, role: true, planId: true, entitlementVersion: true, isPilotTrial: true, subscriptionStatus: true, subscriptionExpiresAt: true, professionalProfile: true } } },
         },
       },
     });

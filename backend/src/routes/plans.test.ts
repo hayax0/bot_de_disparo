@@ -8,6 +8,7 @@ import { prisma } from '../lib/prisma';
 import { ENV } from '../config/env';
 import { mockMethod } from '../test-support/mockMethod';
 import { QuotaService } from '../services/QuotaService';
+import { getUserCapabilities, isFreePlanAccount } from '../config/plans';
 
 async function setup(t: any, overrides = {}) {
   const user = {
@@ -60,8 +61,9 @@ test('catálogo autenticado: planos e pacotes aprovados com links de checkout of
   const data = await response.json();
   assert.equal(data.purchaseEnabled, true);
   assert.deepEqual(data.plans.map((p: any) => [p.id, p.name, p.priceCents, p.monthlyDispatches, p.monthlyCredits, p.maxWhatsappConnections]), [
-    ['START', 'Essencial', 2799, 1000, 50, 1], ['PRO', 'Profissional', 5599, 3000, 150, 1], ['SCALE', 'Premium', 9599, 6000, 300, 1],
+    ['START', 'Essencial', 2799, 0, 0, 0], ['PRO', 'Profissional', 5599, 3000, 150, 1], ['SCALE', 'Premium', 9599, 6000, 300, 1],
   ]);
+  assert.equal(data.plans.some((plan: any) => plan.id === 'FREE'), false);
   assert.deepEqual(data.packages.map((p: any) => [p.credits, p.priceCents]), [[100, 999], [300, 2499], [700, 4999]]);
   assert.equal(data.currentPlan.id, 'PRO');
   assert.equal(data.dispatch.remaining, 2875);
@@ -85,6 +87,22 @@ test('checkout gera URLs oficiais validadas no servidor', async t => {
   assert.equal(invalidRes.status, 400);
 });
 
+test('Essential Matrix bloqueia acesso à carteira e compra de créditos de IA', async t => {
+  const { base, headers } = await setup(t, { planId: 'START', entitlementVersion: 'MATRIX', subscriptionStatus: 'ACTIVE' });
+  const walletResponse = await fetch(`${base}/ai-wallet`, { headers });
+  assert.equal(walletResponse.status, 403);
+
+  const packageResponse = await fetch(`${base}/checkout`, { method: 'POST', headers, body: JSON.stringify({ packageId: 'PACKAGE_MEDIUM' }) });
+  assert.equal(packageResponse.status, 403);
+});
+
+test('catálogo identifica corretamente Essential Matrix sem cota de disparos', async t => {
+  const { base, headers } = await setup(t, { planId: 'START', entitlementVersion: 'MATRIX', subscriptionStatus: 'ACTIVE' });
+  const data = await (await fetch(`${base}/plans`, { headers })).json();
+  assert.equal(data.dispatch.allowed, false);
+  assert.match(data.dispatch.reason, /não permite disparos automáticos/);
+});
+
 test('catálogo preserva benefício vitalício por papel ADMIN', async t => {
   const { base, headers } = await setup(t, { role: 'ADMIN' });
   const data = await (await fetch(`${base}/plans`, { headers })).json();
@@ -99,14 +117,64 @@ test('catálogo preserva legado e cotas específicas de ciclos existentes', asyn
   assert.equal(data.isLegacy, true);
   assert.equal(data.currentPlan.id, 'LEGACY_DAVI');
   assert.equal(data.dispatch.isUnlimited, true);
-  assert.equal((await QuotaService.canDispatch({ id: 'u', planId: 'PRO', monthlyDispatchQuota: 5000, dispatchesUsedInCycle: 4000 })).remaining, 1000);
+  assert.equal((await QuotaService.canDispatch({ id: 'u', email: 'legacy@example.com', role: 'USER', planId: 'PRO', entitlementVersion: 'LEGACY', monthlyDispatchQuota: 5000, dispatchesUsedInCycle: 4000 })).remaining, 1000);
 });
 
 test('novas franquias bloqueiam no limite de cada plano', async () => {
-  for (const [planId, limit] of [['START', 1000], ['PRO', 3000], ['SCALE', 6000]] as const) {
-    assert.equal((await QuotaService.canDispatch({ id: 'u', planId, dispatchesUsedInCycle: limit - 1 })).remaining, 1);
-    assert.equal((await QuotaService.canDispatch({ id: 'u', planId, dispatchesUsedInCycle: limit })).allowed, false);
+  for (const [planId, limit] of [['PRO', 3000], ['SCALE', 6000]] as const) {
+    assert.equal((await QuotaService.canDispatch({ id: 'u', email: 'matrix@example.com', role: 'USER', planId, entitlementVersion: 'MATRIX', dispatchesUsedInCycle: limit - 1 })).remaining, 1);
+    assert.equal((await QuotaService.canDispatch({ id: 'u', email: 'matrix@example.com', role: 'USER', planId, entitlementVersion: 'MATRIX', dispatchesUsedInCycle: limit })).allowed, false);
   }
+  const essential = await QuotaService.canDispatch({ id: 'essential-user', email: 'essential@example.com', role: 'USER', planId: 'START', entitlementVersion: 'MATRIX' });
+  assert.equal(essential.allowed, false);
+  assert.match(essential.reason || '', /não permite disparos automáticos/);
+});
+
+test('matriz nova bloqueia automação no Essencial e preserva todos os recursos do teste ativo', () => {
+  const essential = getUserCapabilities({ role: 'USER', planId: 'START', entitlementVersion: 'MATRIX' });
+  assert.equal(essential.canUseSearch, true);
+  assert.equal(essential.canUseCrm, true);
+  assert.equal(essential.canCreateCampaign, false);
+  assert.equal(essential.canSendCampaign, false);
+  assert.equal(essential.canConnectWhatsapp, false);
+  assert.equal(essential.canViewAdvancedReports, false);
+
+  const professional = getUserCapabilities({ role: 'USER', planId: 'PRO', entitlementVersion: 'MATRIX' });
+  assert.equal(professional.canCreateCampaign, true);
+  assert.equal(professional.canViewAdvancedReports, false);
+  const premium = getUserCapabilities({ role: 'USER', planId: 'SCALE', entitlementVersion: 'MATRIX' });
+  assert.equal(premium.canViewAdvancedReports, true);
+
+  const trial = getUserCapabilities({ role: 'USER', planId: 'START', entitlementVersion: 'MATRIX', isPilotTrial: true, subscriptionStatus: 'ACTIVE', subscriptionExpiresAt: new Date(Date.now() + 86400000) });
+  assert.equal(trial.isPilotTrial, true);
+  assert.equal(trial.canCreateCampaign, true);
+  assert.equal(trial.canSendCampaign, true);
+  assert.equal(trial.canConnectWhatsapp, true);
+  assert.equal(trial.canViewAdvancedReports, true);
+});
+
+test('LEGACY sem planId (vitalício/cortesia) preserva recursos anteriores à matriz; gratuito segue bloqueado', () => {
+  const lifetime = getUserCapabilities({ role: 'USER', planId: null, subscriptionStatus: 'LIFETIME' });
+  for (const capability of ['canUseCrm', 'canCreateCampaign', 'canSendCampaign', 'canConnectWhatsapp', 'canScheduleCampaign', 'canUseTemplates', 'canViewAdvancedReports'] as const) {
+    assert.equal(lifetime[capability], true, capability);
+  }
+  assert.equal(lifetime.canUseSearch, false, 'busca e IA nunca foram liberadas sem plano');
+  assert.equal(lifetime.canUseAi, false);
+
+  for (const entitlementVersion of ['MATRIX', 'LEGACY']) {
+    const free = getUserCapabilities({ role: 'USER', planId: 'FREE', entitlementVersion, subscriptionStatus: 'ACTIVE' });
+    assert.equal(free.canUseSearch, entitlementVersion === 'MATRIX');
+    for (const capability of ['canUseAi', 'canUseCrm', 'canCreateCampaign', 'canSendCampaign', 'canConnectWhatsapp', 'canScheduleCampaign', 'canUseTemplates', 'canViewAdvancedReports'] as const) {
+      assert.equal(free[capability], false, `${entitlementVersion}:${capability}`);
+    }
+  }
+});
+
+test('isFreePlanAccount reconhece só a conta gratuita da matriz marcada como ACTIVE', () => {
+  assert.equal(isFreePlanAccount({ planId: 'FREE', entitlementVersion: 'MATRIX', subscriptionStatus: 'ACTIVE' }), true);
+  assert.equal(isFreePlanAccount({ planId: 'FREE', entitlementVersion: 'MATRIX', subscriptionStatus: 'PAST_DUE' }), false);
+  assert.equal(isFreePlanAccount({ planId: 'START', entitlementVersion: 'MATRIX', subscriptionStatus: 'ACTIVE' }), false);
+  assert.equal(isFreePlanAccount({ planId: 'FREE', entitlementVersion: 'LEGACY', subscriptionStatus: 'ACTIVE' }), false);
 });
 
 test('rota /plans reconhece exceção do Davi: disparos ilimitados e créditos de IA normais do PRO', async t => {

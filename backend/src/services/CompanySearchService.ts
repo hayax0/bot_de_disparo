@@ -212,11 +212,18 @@ export function setTestPlacesProvider(fn: ((segment: string, location: string, c
   testPlacesProvider = fn;
 }
 
+export class SearchQuotaError extends Error {
+  constructor(public used: number, public limit: number) {
+    super(`Você já utilizou as ${limit} buscas gratuitas desta conta.`);
+    this.name = 'SearchQuotaError';
+  }
+}
+
 export class CompanySearchService {
   /** Todas as buscas novas usam a conta pessoal. Nenhuma reserva de créditos de IA. */
   static async initiateSearch(params: {
     userId: string; workspaceId: string; segment: string; location: string;
-    requestedCount: number; websiteFilter?: WebsiteFilter; targetCampaignId?: string | undefined; idempotencyKey?: string | undefined;
+    requestedCount: number; websiteFilter?: WebsiteFilter; targetCampaignId?: string | undefined; idempotencyKey?: string | undefined; freeSearchLimit?: number;
   }) {
     const { userId, workspaceId, targetCampaignId } = params;
     const segment = params.segment.trim();
@@ -239,6 +246,11 @@ export class CompanySearchService {
           throw new IntegrationError('Chave de idempotência já utilizada com outros parâmetros.', 409);
         }
         return existing;
+      }
+      if (params.freeSearchLimit !== undefined) {
+        // A cota limita buscas iniciadas, não apenas as concluídas; cancelar não devolve uma busca já aberta.
+        const used = await tx.companySearch.count({ where: { userId } });
+        if (used >= params.freeSearchLimit) throw new SearchQuotaError(used, params.freeSearchLimit);
       }
       const credential = await tx.apifyCredential.findUnique({ where: { userId }, select: { userId: true } });
       if (!credential) throw new IntegrationError('Conecte sua conta Apify antes de buscar empresas.');

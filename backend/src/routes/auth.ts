@@ -24,7 +24,7 @@ import {
   updateWorkspaceSchema
 } from '../lib/validation';
 import { PasswordResetService, PasswordResetError } from '../services/PasswordResetService';
-import { getUserCapabilities, getPlanById } from '../config/plans';
+import { getUserCapabilities, getPlanById, isFreePlanAccount } from '../config/plans';
 import { verifyRegistrationTurnstile } from '../middlewares/registrationTurnstile';
 
 const router = Router();
@@ -60,9 +60,10 @@ router.post(
   async (req: Request, res: Response): Promise<any> => {
     const { email, password, name, verificationCode, planId } = req.body;
     const cleanEmail = email;
-    const selectedPlan = getPlanById(planId);
+    const selectedPlan = planId ? getPlanById(planId) : getPlanById('FREE');
+    if (!selectedPlan) return res.status(400).json({ error: 'Selecione um plano válido para criar sua conta.' });
     const targetPlanId = selectedPlan && !selectedPlan.isLegacy && !selectedPlan.isUnlimited ? selectedPlan.id : null;
-    const targetCheckoutUrl = selectedPlan && selectedPlan.checkoutUrl ? selectedPlan.checkoutUrl : ENV.CAKTO_CHECKOUT_URL;
+    const targetCheckoutUrl = selectedPlan?.isFree ? null : selectedPlan?.checkoutUrl || ENV.CAKTO_CHECKOUT_URL;
 
     try {
       // Exigência universal: todo cadastro exige o código de 6 dígitos enviado ao e-mail
@@ -92,7 +93,7 @@ router.post(
                 termsVersion: '1.0',
                 authVersion: { increment: 1 },
                 emailVerifiedAt: new Date(),
-                ...(isAdmin ? { role: 'ADMIN', subscriptionStatus: 'LIFETIME' } : (targetPlanId && !existingUser.planId ? { planId: targetPlanId } : {})),
+                ...(isAdmin ? { role: 'ADMIN', subscriptionStatus: 'LIFETIME' } : (targetPlanId && !existingUser.planId ? { planId: targetPlanId, entitlementVersion: 'MATRIX', ...(selectedPlan?.isFree ? { subscriptionStatus: 'ACTIVE' } : {}) } : {})),
               },
             });
             if (changed.count !== 1) throw new RegistrationError('Esta conta já foi ativada. Faça login.', 409);
@@ -116,7 +117,9 @@ router.post(
             name: name ? String(name).trim() : null,
             role: isAdmin ? 'ADMIN' : 'USER',
             planId: isAdmin ? 'ADMIN_LIFETIME' : targetPlanId,
-            subscriptionStatus: isAdmin ? 'LIFETIME' : 'INACTIVE',
+            entitlementVersion: 'MATRIX',
+            isPilotTrial: false,
+            subscriptionStatus: isAdmin ? 'LIFETIME' : selectedPlan?.isFree ? 'ACTIVE' : 'INACTIVE',
             termsAcceptedAt: new Date(),
             termsVersion: '1.0',
             authVersion: 0,
@@ -147,7 +150,7 @@ router.post(
         EmailService.sendRegistrationInvitationEmail({
           email: user.email,
           name: user.name,
-          checkoutUrl: targetCheckoutUrl
+          checkoutUrl: targetCheckoutUrl || ENV.CAKTO_CHECKOUT_URL
         }).then(async (emailResult) => {
           await prisma.subscriptionNotification.create({
             data: {
@@ -177,6 +180,8 @@ router.post(
           subscriptionStatus: user.subscriptionStatus,
           subscriptionExpiresAt: user.subscriptionExpiresAt,
           planId: user.planId,
+          entitlementVersion: user.entitlementVersion,
+          isPilotTrial: user.isPilotTrial,
           emailVerifiedAt: user.emailVerifiedAt,
           workspaceId,
           capabilities: getUserCapabilities(user)
@@ -245,6 +250,8 @@ router.post(
           subscriptionStatus: user.subscriptionStatus,
           subscriptionExpiresAt: user.subscriptionExpiresAt,
           planId: user.planId,
+          entitlementVersion: user.entitlementVersion,
+          isPilotTrial: user.isPilotTrial,
           emailVerifiedAt: user.emailVerifiedAt,
           workspaceId,
           capabilities: getUserCapabilities(user)
@@ -301,6 +308,8 @@ router.get('/me', authenticate, async (req: Request, res: Response): Promise<any
         avatarUrl: true,
         role: true,
         planId: true,
+        entitlementVersion: true,
+        isPilotTrial: true,
         subscriptionStatus: true,
         subscriptionExpiresAt: true,
         createdAt: true,
@@ -347,6 +356,8 @@ router.post('/verify-payment', authenticate, async (req: Request, res: Response)
         email: true,
         role: true,
         planId: true,
+        entitlementVersion: true,
+        isPilotTrial: true,
         subscriptionStatus: true,
         subscriptionExpiresAt: true,
       }
@@ -359,7 +370,7 @@ router.post('/verify-payment', authenticate, async (req: Request, res: Response)
     const active = isSubscriptionActive(user);
 
     // Se no banco ainda consta ACTIVE mas a data já passou, sincroniza para PAST_DUE
-    if (!active && user.subscriptionStatus === 'ACTIVE') {
+    if (!active && user.subscriptionStatus === 'ACTIVE' && !isFreePlanAccount(user)) {
       await prisma.user.update({
         where: { id: user.id },
         data: { subscriptionStatus: 'PAST_DUE' }
@@ -374,6 +385,8 @@ router.post('/verify-payment', authenticate, async (req: Request, res: Response)
         email: user.email,
         role: user.role,
         planId: user.planId,
+        entitlementVersion: user.entitlementVersion,
+        isPilotTrial: user.isPilotTrial,
         subscriptionStatus: user.subscriptionStatus,
         subscriptionExpiresAt: user.subscriptionExpiresAt,
         capabilities: getUserCapabilities(user),

@@ -34,6 +34,7 @@ import {
   CheckCircle2,
   ShieldCheck,
   Clock,
+  CalendarClock,
   BookOpen,
   Info,
   X,
@@ -83,6 +84,9 @@ interface Campaign {
   delayMin: number;
   delayMax: number;
   createdAt: string;
+  scheduledAt?: string | null;
+  scheduleTimezone?: string;
+  scheduleError?: string | null;
   _count?: {
     leads: number;
   };
@@ -202,6 +206,12 @@ function formatEta(seconds: number): string {
   return `~${h}h ${m}min`;
 }
 
+function toDateTimeLocal(date: string): string {
+  const value = new Date(date);
+  if (Number.isNaN(value.getTime())) return '';
+  return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 // Formata telefone brasileiro para exibição amigável
 function formatPhone(phone: string): string {
   if (!phone) return '—';
@@ -257,6 +267,8 @@ export default function Dashboard() {
   const [sendReview, setSendReview] = useState<{ id: string; retryFailed: boolean } | null>(null);
   const [hasReviewedMessages, setHasReviewedMessages] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [rescheduleId, setRescheduleId] = useState<string | null>(null);
+  const [rescheduleDraft, setRescheduleDraft] = useState('');
 
   // Inicializar hidratação segura do Zustand client-side
   useEffect(() => {
@@ -264,7 +276,7 @@ export default function Dashboard() {
   }, [hydrate]);
   
   // Abas do Dashboard
-  const [activeTab, setActiveTab] = useState<'campaigns' | 'search' | 'history' | 'billing' | 'results' | 'opportunities' | 'templates' | 'whatsapp' | 'settings'>('campaigns');
+  const [requestedTab, setActiveTab] = useState<'campaigns' | 'search' | 'history' | 'billing' | 'results' | 'opportunities' | 'templates' | 'whatsapp' | 'settings'>('campaigns');
   const dashboardMainRef = useRef<HTMLElement>(null);
 
   useGSAP(() => {
@@ -279,7 +291,7 @@ export default function Dashboard() {
       ease: 'power2.out',
       clearProps: 'transform,opacity,visibility',
     });
-  }, { scope: dashboardMainRef, dependencies: [activeTab], revertOnUpdate: true });
+  }, { scope: dashboardMainRef, dependencies: [requestedTab], revertOnUpdate: true });
 
   // Histórico Permanente de Disparos por Workspace
   const [historyItems, setHistoryItems] = useState<DispatchHistoryItem[]>([]);
@@ -353,8 +365,21 @@ export default function Dashboard() {
     user?.capabilities?.isLegacy ?? (user?.planId === 'LEGACY_DAVI' || user?.planId === 'LEGACY')
   );
   const isAdmin = Boolean(user?.role === 'ADMIN');
+  const isMatrixPlan = user?.entitlementVersion === 'MATRIX';
+  const isCampaignPlan = ['PRO', 'SCALE'].includes(user?.planId || '') || (!isMatrixPlan && user?.planId === 'START');
   const canUseUpload = Boolean(user?.capabilities?.canUpload ?? (isLegacyUser || isAdmin));
   const canUseSearch = Boolean(user?.capabilities?.canUseSearch ?? (!isLegacyUser || isAdmin));
+  const canUseCrm = Boolean(user?.capabilities?.canUseCrm ?? (isLegacyUser || isAdmin || ['START', 'PRO', 'SCALE'].includes(user?.planId || '')));
+  const canCreateCampaign = Boolean(user?.capabilities?.canCreateCampaign ?? (isLegacyUser || isAdmin || isCampaignPlan));
+  const canSendCampaign = Boolean(user?.capabilities?.canSendCampaign ?? canCreateCampaign);
+  const canUseTemplates = Boolean(user?.capabilities?.canUseTemplates ?? canCreateCampaign);
+  const canViewAdvancedReports = Boolean(user?.capabilities?.canViewAdvancedReports ?? (isLegacyUser || isAdmin || !isMatrixPlan || user?.planId === 'SCALE'));
+  const isRestrictedTab = (!canCreateCampaign && ['campaigns', 'history', 'templates', 'whatsapp'].includes(requestedTab))
+    || (!canUseCrm && requestedTab === 'opportunities')
+    || (!canViewAdvancedReports && requestedTab === 'results');
+  const activeTab = isHydrated && user && isRestrictedTab
+    ? (canUseCrm ? 'opportunities' : canUseSearch ? 'search' : 'billing')
+    : requestedTab;
 
   // Obtenção de Leads no Modal de Campanha
   const [leadSourceMode, setLeadSourceMode] = useState<'search' | 'upload'>('search');
@@ -419,6 +444,7 @@ export default function Dashboard() {
   const isSubscriptionActive = useMemo(() => {
     if (!user) return false;
     if (user.role === 'ADMIN' || user.subscriptionStatus === 'LIFETIME') return true;
+    if (user.planId === 'FREE' && user.entitlementVersion === 'MATRIX' && user.subscriptionStatus === 'ACTIVE') return true;
     if (user.subscriptionStatus === 'ACTIVE' || user.subscriptionStatus === 'CANCELED') {
       if (!user.subscriptionExpiresAt) return false;
       if (clientTime === null) return user.subscriptionStatus === 'ACTIVE';
@@ -559,7 +585,7 @@ export default function Dashboard() {
     if (!isHydrated || !token) return;
 
     const hasActiveCampaign = campaigns.some(
-      c => ['RUNNING', 'STARTING', 'PAUSING'].includes(c.status)
+      c => ['RUNNING', 'STARTING', 'PAUSING', 'SCHEDULED'].includes(c.status)
     );
     const intervalMs = hasActiveCampaign ? 5000 : 20000;
 
@@ -1197,6 +1223,43 @@ export default function Dashboard() {
     }
   };
 
+  const handleReschedule = async (id: string) => {
+    if (!rescheduleDraft || actionLoading) return;
+    const scheduledAt = new Date(rescheduleDraft);
+    if (Number.isNaN(scheduledAt.getTime())) {
+      addToast('error', 'Informe uma data e hora válidas.');
+      return;
+    }
+    setActionLoading(id);
+    try {
+      const { data } = await api.put(`/campaigns/${id}/schedule`, {
+        scheduledAt: scheduledAt.toISOString(),
+        scheduleTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo',
+      });
+      addToast('success', data.message || 'Horário do agendamento atualizado.');
+      setRescheduleId(null);
+      setRescheduleDraft('');
+      await fetchCampaigns();
+    } catch (error) {
+      const message = axios.isAxiosError(error) ? error.response?.data?.error : null;
+      addToast('error', message || 'Não foi possível alterar o horário.');
+    } finally { setActionLoading(null); }
+  };
+
+  const handleCancelSchedule = async (id: string) => {
+    if (actionLoading) return;
+    setActionLoading(id);
+    try {
+      const { data } = await api.delete(`/campaigns/${id}/schedule`);
+      addToast('info', data.message || 'Agendamento cancelado.');
+      if (rescheduleId === id) { setRescheduleId(null); setRescheduleDraft(''); }
+      await fetchCampaigns();
+    } catch (error) {
+      const message = axios.isAxiosError(error) ? error.response?.data?.error : null;
+      addToast('error', message || 'Não foi possível cancelar o agendamento.');
+    } finally { setActionLoading(null); }
+  };
+
   const confirmDelete = async () => {
     if (!campaignToDelete || actionLoading) return;
     setActionLoading(campaignToDelete.id);
@@ -1329,7 +1392,7 @@ export default function Dashboard() {
 
           {/* Navegação */}
           <nav className="space-y-1.5">
-            <button
+            {canCreateCampaign && <button
               onClick={() => {
                 setActiveTab('campaigns');
                 setIsMobileMenuOpen(false);
@@ -1347,7 +1410,7 @@ export default function Dashboard() {
               <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-white/[0.06] text-[var(--studio-muted)]">
                 {campaigns.length}
               </span>
-            </button>
+            </button>}
 
             {canUseSearch && (
               <button
@@ -1368,7 +1431,7 @@ export default function Dashboard() {
               </button>
             )}
 
-            <button
+            {canSendCampaign && <button
               onClick={() => {
                 setActiveTab('history');
                 setIsMobileMenuOpen(false);
@@ -1389,13 +1452,12 @@ export default function Dashboard() {
                   {historyStats.totalCompanies}
                 </span>
               )}
-            </button>
+            </button>}
 
-            <button type="button" aria-current={activeTab === 'whatsapp' ? 'page' : undefined} onClick={() => { setActiveTab('whatsapp'); setIsMobileMenuOpen(false); }} className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-medium ${activeTab === 'whatsapp' ? 'bg-white/[0.08] text-[var(--studio-accent)]' : 'text-[var(--studio-muted)] hover:bg-white/[0.03]'}`}><MessageSquare size={15} />WhatsApp</button>
-            <button type="button" onClick={() => { setActiveTab('results'); setIsMobileMenuOpen(false); }} className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-medium ${activeTab === 'results' ? 'bg-white/[0.08] text-[var(--studio-accent)]' : 'text-[var(--studio-muted)] hover:bg-white/[0.03]'}`}><Activity size={15} />Resultados comerciais</button>
-
-            <button type="button" onClick={() => { setActiveTab('opportunities'); setIsMobileMenuOpen(false); }} className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-medium ${activeTab === 'opportunities' ? 'bg-white/[0.08] text-[var(--studio-accent)]' : 'text-[var(--studio-muted)] hover:bg-white/[0.03]'}`}><Users size={15} />Oportunidades e retornos</button>
-            <button type="button" onClick={() => { setActiveTab('templates'); setIsMobileMenuOpen(false); }} className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-medium ${activeTab === 'templates' ? 'bg-white/[0.08] text-[var(--studio-accent)]' : 'text-[var(--studio-muted)] hover:bg-white/[0.03]'}`}><BookOpen size={15} />Meus modelos</button>
+            {canSendCampaign && <button type="button" aria-current={activeTab === 'whatsapp' ? 'page' : undefined} onClick={() => { setActiveTab('whatsapp'); setIsMobileMenuOpen(false); }} className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-medium ${activeTab === 'whatsapp' ? 'bg-white/[0.08] text-[var(--studio-accent)]' : 'text-[var(--studio-muted)] hover:bg-white/[0.03]'}`}><MessageSquare size={15} />WhatsApp</button>}
+            {canViewAdvancedReports && <button type="button" onClick={() => { setActiveTab('results'); setIsMobileMenuOpen(false); }} className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-medium ${activeTab === 'results' ? 'bg-white/[0.08] text-[var(--studio-accent)]' : 'text-[var(--studio-muted)] hover:bg-white/[0.03]'}`}><Activity size={15} />Resultados comerciais</button>}
+            {canUseCrm && <button type="button" onClick={() => { setActiveTab('opportunities'); setIsMobileMenuOpen(false); }} className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-medium ${activeTab === 'opportunities' ? 'bg-white/[0.08] text-[var(--studio-accent)]' : 'text-[var(--studio-muted)] hover:bg-white/[0.03]'}`}><Users size={15} />CRM e vendas</button>}
+            {canUseTemplates && <button type="button" onClick={() => { setActiveTab('templates'); setIsMobileMenuOpen(false); }} className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-xs font-medium ${activeTab === 'templates' ? 'bg-white/[0.08] text-[var(--studio-accent)]' : 'text-[var(--studio-muted)] hover:bg-white/[0.03]'}`}><BookOpen size={15} />Meus modelos</button>}
 
             {!isLegacyUser && (
               <button
@@ -1568,7 +1630,7 @@ export default function Dashboard() {
           </div>
         )}
 
-        {activeTab === 'campaigns' && <>
+        {activeTab === 'campaigns' && canCreateCampaign && <>
         {/* Cabeçalho e conexão do WhatsApp aparecem somente na visão principal */}
         <div data-dashboard-reveal className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -1833,10 +1895,10 @@ export default function Dashboard() {
         </section>
         </>}
 
-        {activeTab === 'whatsapp' && <div data-dashboard-reveal><WhatsappInbox connected={waStatus?.status === 'CONNECTED'} onCampaign={id => { void openCampaignDetails(id); }} /></div>}
-        {activeTab === 'opportunities' && <div data-dashboard-reveal><CommercialOpportunities onOpenCampaign={id => { void openCampaignDetails(id); }} /></div>}
-        {activeTab === 'templates' && <div data-dashboard-reveal><MessageTemplates /></div>}
-        {activeTab === 'results' && <div data-dashboard-reveal><CommercialResults onOpenCampaign={id => { void openCampaignDetails(id); }} /></div>}
+        {activeTab === 'whatsapp' && canSendCampaign && <div data-dashboard-reveal><WhatsappInbox connected={waStatus?.status === 'CONNECTED'} onCampaign={id => { void openCampaignDetails(id); }} /></div>}
+        {activeTab === 'opportunities' && canUseCrm && <div data-dashboard-reveal><CommercialOpportunities onOpenCampaign={id => { void openCampaignDetails(id); }} /></div>}
+        {activeTab === 'templates' && canUseTemplates && <div data-dashboard-reveal><MessageTemplates /></div>}
+        {activeTab === 'results' && canViewAdvancedReports && <div data-dashboard-reveal><CommercialResults onOpenCampaign={id => { void openCampaignDetails(id); }} /></div>}
         {activeTab === 'settings' && user && <div className="space-y-5">
           <section data-dashboard-reveal className="dash-card rounded-2xl p-5 sm:p-6">
             <div className="flex items-start gap-3">
@@ -1845,19 +1907,19 @@ export default function Dashboard() {
             </div>
           </section>
           <AccountSettingsPanel />
-          <div data-dashboard-reveal className="space-y-3">
+          {user.capabilities?.canUseAi && <div data-dashboard-reveal className="space-y-3">
             <div className="px-1"><p className="studio-eyebrow">PERSONALIZAÇÃO DA IA</p><h3 className="mt-1 text-base font-semibold text-white">Seu perfil profissional</h3><p className="mt-1 text-sm text-[var(--studio-muted)]">Esse contexto orienta as mensagens que a IA prepara para os seus leads.</p></div>
             <ProfessionalProfilePanel key={user.id} userId={user.id} name={user.name} showSummary />
-          </div>
+          </div>}
         </div>}
-        {activeTab === 'campaigns' && (
+        {activeTab === 'campaigns' && canCreateCampaign && (
           <>
             {user && <div data-dashboard-reveal><FirstCampaignGuide userId={user.id} loaded={!isLoading && !syncError}
               connected={waStatus?.status === 'CONNECTED'} hasContacts={totalLeadsGlobal > 0}
               reviewed={hasReviewedMessages} sent={Object.values(statsMap).some(s => s.sent + (s.delivered || 0) + (s.read || 0) + s.replied > 0)} canSearch={canUseSearch}
               onConnect={() => { document.getElementById('whatsapp-connection')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}
               onSearch={() => setActiveTab('search')} onCreate={() => openNewCampaignModal()}
-              onReview={() => { const campaign = campaigns.find(c => !['RUNNING', 'STARTING', 'PAUSING'].includes(c.status) && (statsMap[c.id]?.pending || 0) + (statsMap[c.id]?.queued || 0) > 0); if (campaign) handleStart(campaign.id); else if (!campaigns.length) openNewCampaignModal(); else { setCampaignFilter('ALL'); setCampaignQuery(''); addToast('info', 'Use Ver Leads para acompanhar sua campanha. Não há lote pendente disponível para revisão.'); } }} /></div>}
+              onReview={() => { const campaign = campaigns.find(c => !['RUNNING', 'STARTING', 'PAUSING', 'SCHEDULED'].includes(c.status) && (statsMap[c.id]?.pending || 0) + (statsMap[c.id]?.queued || 0) > 0); if (campaign) handleStart(campaign.id); else if (!campaigns.length) openNewCampaignModal(); else { setCampaignFilter('ALL'); setCampaignQuery(''); addToast('info', 'Use Ver Leads para acompanhar sua campanha. Não há lote pendente disponível para revisão.'); } }} /></div>}
             <div data-dashboard-reveal><OperationOverview campaigns={campaigns.length} running={campaigns.filter(c => c.status === 'RUNNING').length}
               paused={campaigns.filter(c => c.status === 'PAUSED').length} leads={totalLeadsGlobal}
               sent={campaigns.map(c => statsMap[c.id]).filter(Boolean).reduce((sum, s) => sum + s.sent + (s.delivered || 0) + (s.read || 0) + s.replied, 0)}
@@ -1875,7 +1937,7 @@ export default function Dashboard() {
               <div className="campaign-tools">
                 <label><Search size={16} /><input aria-label="Buscar campanhas" placeholder="Buscar uma campanha…" value={campaignQuery} onChange={e => setCampaignQuery(e.target.value)} /></label>
                 <select aria-label="Filtrar campanhas por status" value={campaignFilter} onChange={e => setCampaignFilter(e.target.value)}>
-                  <option value="ALL">Todas as campanhas</option><option value="RUNNING">Em execução</option><option value="PAUSED">Pausadas</option><option value="COMPLETED">Concluídas</option><option value="STARTING">Preparando</option>
+                  <option value="ALL">Todas as campanhas</option><option value="RUNNING">Em execução</option><option value="SCHEDULED">Agendadas</option><option value="PAUSED">Pausadas</option><option value="COMPLETED">Concluídas</option><option value="STARTING">Preparando</option>
                 </select>
               </div>
               {!isLoading && campaigns.length > 0 && filteredCampaigns.length === 0 && <div className="dash-card rounded-2xl p-8 text-center text-[var(--studio-muted)]"><p>Nenhuma campanha encontrada com esse filtro.</p><button type="button" className="text-emerald-300 mt-3" onClick={() => { setCampaignQuery(''); setCampaignFilter('ALL'); }}>Limpar filtros</button></div>}
@@ -1930,13 +1992,26 @@ export default function Dashboard() {
                           <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold tracking-wider ${
                             camp.status === 'RUNNING' 
                               ? 'dash-badge-emerald animate-pulse' 
+                              : camp.status === 'SCHEDULED'
+                              ? 'border border-sky-400/25 bg-sky-400/10 text-sky-200'
                               : camp.status === 'COMPLETED'
                               ? 'bg-white/[0.06] text-[var(--studio-ink)] border border-white/[0.12]'
                               : 'dash-badge-neutral'
                           }`}>
-                            {camp.status === 'PAUSING' ? 'PAUSANDO' : camp.status === 'STARTING' ? 'PREPARANDO' : camp.status === 'RUNNING' ? 'EM EXECUÇÃO' : camp.status === 'COMPLETED' ? 'CONCLUÍDA' : 'PAUSADA'}
+                            {camp.status === 'SCHEDULED' && <CalendarClock size={12} />}{camp.status === 'PAUSING' ? 'PAUSANDO' : camp.status === 'STARTING' ? 'PREPARANDO' : camp.status === 'RUNNING' ? 'EM EXECUÇÃO' : camp.status === 'SCHEDULED' ? 'AGENDADA' : camp.status === 'COMPLETED' ? 'CONCLUÍDA' : 'PAUSADA'}
                           </span>
                         </div>
+
+                        {camp.status === 'SCHEDULED' && camp.scheduledAt && <div className="flex items-start gap-2 text-xs text-sky-200">
+                          <CalendarClock size={14} className="mt-0.5 shrink-0" />
+                          <span>Início previsto para <b>{new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium', timeStyle: 'short', timeZone: camp.scheduleTimezone || undefined }).format(new Date(camp.scheduledAt))}</b> ({camp.scheduleTimezone || 'fuso local'})</span>
+                        </div>}
+                        {camp.scheduleError && <p role="status" className="text-xs text-amber-300">Agendamento: {camp.scheduleError}</p>}
+                        {rescheduleId === camp.id && camp.status === 'SCHEDULED' && <div className="flex flex-wrap items-end gap-2 rounded-xl border border-sky-400/20 bg-sky-400/[0.04] p-3">
+                          <label className="min-w-[210px] flex-1 space-y-1 text-xs text-[var(--studio-muted)]"><span>Novo horário no seu fuso</span><input type="datetime-local" min={toDateTimeLocal(new Date().toISOString())} value={rescheduleDraft} onChange={event => setRescheduleDraft(event.target.value)} className="dash-input w-full p-2.5 text-sm" /></label>
+                          <button type="button" onClick={() => void handleReschedule(camp.id)} disabled={!rescheduleDraft || actionLoading === camp.id} className="dash-btn-primary px-3 py-2 text-xs disabled:opacity-40">{actionLoading === camp.id ? 'Salvando…' : 'Salvar horário'}</button>
+                          <button type="button" onClick={() => { setRescheduleId(null); setRescheduleDraft(''); }} disabled={actionLoading === camp.id} className="dash-btn-secondary px-3 py-2 text-xs">Cancelar edição</button>
+                        </div>}
 
                         <div className="flex items-center gap-4 text-xs text-[var(--studio-muted)] flex-wrap">
                           <span className="flex items-center gap-1.5">
@@ -1991,13 +2066,16 @@ export default function Dashboard() {
                         <p className="text-xs text-amber-400">Reconecte o WhatsApp e clique em continuar. Os envios já feitos serão preservados.</p>
                       )}
                       <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-                        {!['RUNNING', 'STARTING', 'PAUSING'].includes(camp.status) && (statsMap[camp.id]?.error || 0) > 0 && (
+                        {!['RUNNING', 'STARTING', 'PAUSING', 'SCHEDULED'].includes(camp.status) && (statsMap[camp.id]?.error || 0) > 0 && (
                           <button onClick={() => handleStart(camp.id, true)} disabled={actionLoading === camp.id}
                             title="Repete erros sem envio iniciado. Envios sem confirmação precisam de conferência na conversa."
                             className="dash-btn-secondary px-3 py-2 rounded-xl text-xs disabled:opacity-40">Tentar falhas</button>
                         )}
 
-                        {camp.status === 'RUNNING' ? (
+                        {camp.status === 'SCHEDULED' ? <>
+                          <button type="button" onClick={() => { setRescheduleId(current => current === camp.id ? null : camp.id); setRescheduleDraft(camp.scheduledAt ? toDateTimeLocal(camp.scheduledAt) : ''); }} disabled={actionLoading === camp.id} className="dash-btn-secondary px-3 py-2 rounded-xl text-xs flex items-center gap-1.5 disabled:opacity-40"><CalendarClock size={14} />Alterar horário</button>
+                          <button type="button" onClick={() => void handleCancelSchedule(camp.id)} disabled={actionLoading === camp.id} className="dash-btn-secondary px-3 py-2 rounded-xl text-xs text-amber-300 disabled:opacity-40">{actionLoading === camp.id ? 'Cancelando…' : 'Cancelar agendamento'}</button>
+                        </> : camp.status === 'RUNNING' ? (
                           <button
                             onClick={() => handlePause(camp.id)}
                             disabled={actionLoading === camp.id}
@@ -2027,7 +2105,7 @@ export default function Dashboard() {
 
                         <button 
                           onClick={() => setCampaignToDelete(camp)}
-                          disabled={['STARTING', 'PAUSING'].includes(camp.status)}
+                          disabled={['STARTING', 'PAUSING', 'SCHEDULED'].includes(camp.status)}
                           className="p-2.5 rounded-xl text-[var(--studio-muted)] hover:text-red-400 hover:bg-red-500/10 active:scale-[0.98] transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none"
                           title="Excluir Campanha"
                         >
@@ -2045,8 +2123,9 @@ export default function Dashboard() {
     {/* VISÃO: BUSCA INTEGRADA DE EMPRESAS (APIFY) */}
     {activeTab === 'search' && (
       <CompanySearchTab
-        onOpenCreateCampaignWithLeads={selection => openNewCampaignModal(selection)}
+        onOpenCreateCampaignWithLeads={canCreateCampaign ? selection => openNewCampaignModal(selection) : undefined}
         campaigns={campaigns.map(c => ({ id: c.id, name: c.name, status: c.status }))}
+        canUseCrm={canUseCrm}
         onRefreshCampaigns={() => {
           fetchCampaigns();
           fetchStatus();
@@ -2321,7 +2400,7 @@ export default function Dashboard() {
 
         <div className="space-y-6">
           <PlansAndCredits />
-          <AiWallet />
+          {user?.capabilities?.canUseAi && <AiWallet />}
         </div>
       </div>
     )}
@@ -3239,8 +3318,8 @@ export default function Dashboard() {
               </div>
 
               {/* Seletor rápido dos 3 planos */}
-              <div className="grid grid-cols-3 gap-2 mb-4">
-                {LANDING_PLANS.map((plan) => {
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-4">
+                {LANDING_PLANS.filter(plan => plan.id !== 'FREE').map((plan) => {
                   const isSelected = plan.id === modalPlan.id;
                   return (
                     <button
@@ -3373,7 +3452,7 @@ export default function Dashboard() {
 
       {/* Paywall Overlay Intransponível: bloqueia visualização e interação para usuários sem assinatura ativa */}
       {isHydrated && user && !isSubscriptionActive && (() => {
-        const activePlan = LANDING_PLANS.find(p => p.id === selectedPaywallPlanId) || LANDING_PLANS[1];
+        const activePlan = LANDING_PLANS.find(p => p.id === selectedPaywallPlanId && p.id !== 'FREE') || LANDING_PLANS.find(p => p.id === 'PRO')!;
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-[var(--studio-bg)]/95 backdrop-blur-2xl animate-in fade-in select-none overflow-y-auto">
@@ -3400,9 +3479,9 @@ export default function Dashboard() {
                   : 'Sua conta ainda não possui uma assinatura ativa para utilizar a plataforma. Selecione o plano ideal abaixo para desbloquear seu acesso imediatamente.'}
               </p>
 
-              {/* Seletor dos 3 Planos Oficiais */}
+              {/* Planos pagos disponíveis */}
               <div className="my-6 grid grid-cols-1 md:grid-cols-3 gap-3 text-left">
-                {LANDING_PLANS.map((plan) => {
+                {LANDING_PLANS.filter(plan => plan.id !== 'FREE').map((plan) => {
                   const isSelected = plan.id === activePlan.id;
                   const isPopular = plan.isPopular;
 

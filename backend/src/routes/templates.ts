@@ -1,9 +1,12 @@
 import { Router } from 'express';
 import { authenticate } from '../middlewares/auth';
+import { requirePlanCapability } from '../middlewares/planAccess';
 import { prisma } from '../lib/prisma';
 import { createMessageTemplate, deleteMessageTemplate, listMessageTemplates, MessageTemplateError, templateDeleteSchema, templateInputSchema, templateUpdateSchema, updateMessageTemplate } from '../services/MessageTemplates';
 const router = Router();
 router.use(authenticate);
+// Organizar modelos não exige assinatura ativa (contrato anterior à matriz); o plano sim.
+router.use(requirePlanCapability('canUseTemplates'));
 router.get('/', async (req, res, next) => {
   try { res.json({ templates: await listMessageTemplates(prisma, req.user!.workspaceId) }); } catch (error) { next(error); }
 });

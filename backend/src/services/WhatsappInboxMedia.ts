@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { downloadContentFromMessage, type AnyMessageContent, type proto } from '@whiskeysockets/baileys';
+import type { AnyMessageContent, proto } from '@whiskeysockets/baileys';
+import { loadBaileys } from '../lib/baileys';
 
 export const inboxMediaLimit = 8 * 1024 * 1024;
 export const inboxMediaFields = { kind: true, name: true, mimeType: true, size: true } as const;
@@ -106,10 +107,11 @@ async function fetchInboxMedia(media: NonNullable<ReturnType<typeof observedInbo
   const url = source.url?.startsWith('https://mmg.whatsapp.net/') ? source.url : undefined;
   const directPath = source.directPath;
   if (!url && (!directPath || !directPath.startsWith('/') || /^\/[\/\\]/.test(directPath))) return null;
+  const { downloadContentFromMessage } = await loadBaileys();
   const stream = await downloadContentFromMessage({
     mediaKey: Buffer.from(source.mediaKey),
     ...(url ? { url } : { directPath: directPath! }),
-  }, type, { options: { maxRedirects: 0, timeout: 12000, signal: AbortSignal.timeout(15000) } });
+  }, type, { options: { redirect: 'error', signal: AbortSignal.timeout(15000) } });
   let bytes = 0;
   const chunks: Buffer[] = [];
   try {

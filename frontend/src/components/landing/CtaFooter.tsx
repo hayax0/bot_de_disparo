@@ -79,6 +79,12 @@ export function CtaFooter() {
               <a href="#faq" className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-[var(--studio-muted)] transition-colors hover:border-emerald-300/20 hover:bg-emerald-300/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
                 FAQ
               </a>
+              <Link href="/prospeccao-whatsapp" className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-[var(--studio-muted)] transition-colors hover:border-emerald-300/20 hover:bg-emerald-300/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                Guia de prospecção
+              </Link>
+              <Link href="/para" className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-[var(--studio-muted)] transition-colors hover:border-emerald-300/20 hover:bg-emerald-300/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                Para quem é
+              </Link>
               <Link href="/termos" className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-[var(--studio-muted)] transition-colors hover:border-emerald-300/20 hover:bg-emerald-300/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
                 Termos de uso
               </Link>

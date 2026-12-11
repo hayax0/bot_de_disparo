@@ -14,8 +14,8 @@ export type CommercialStage = keyof typeof COMMERCIAL_STAGES;
 export type CommercialRecord = { stage: CommercialStage; notes: string; meetingBooked: boolean; nextContactAt: string | null; saleAmount: string | null; saleDate: string | null; version: number; updatedAt: string | null };
 const empty: CommercialRecord = { stage: 'UNCLASSIFIED', notes: '', meetingBooked: false, nextContactAt: null, saleAmount: null, saleDate: null, version: 0, updatedAt: null };
 
-export function CommercialContactEditor({ campaignId, lead, onClose, onSaved, initialStage }: {
-  campaignId: string; lead: { id: string; title: string; phone: string }; onClose: () => void; onSaved: () => void; initialStage?: CommercialStage | 'MEETING' | 'WON';
+export function CommercialContactEditor({ campaignId, searchId, resultId, lead, onClose, onSaved, initialStage }: {
+  campaignId?: string; searchId?: string; resultId?: string; lead: { id: string; title: string; phone: string }; onClose: () => void; onSaved: () => void; initialStage?: CommercialStage | 'MEETING' | 'WON';
 }) {
   const [current, setCurrent] = useState<CommercialRecord | null>(null);
   const [draft, setDraft] = useState<CommercialRecord>(empty);
@@ -34,13 +34,16 @@ export function CommercialContactEditor({ campaignId, lead, onClose, onSaved, in
   const request = useRef(0);
   const initialStageRef = useRef(initialStage);
   const dialog = useRef<HTMLDialogElement>(null);
+  const endpoint = searchId && resultId
+    ? `/search/${searchId}/results/${resultId}/commercial`
+    : `/campaigns/${campaignId}/leads/${lead.id}/commercial`;
   const callbacks = useRef({ onSaved });
   useEffect(() => { callbacks.current = { onSaved }; }, [onSaved]);
   useEffect(() => { mounted.current = true; dialog.current?.showModal(); return () => { mounted.current = false; }; }, []);
   const load = useCallback(async () => {
     const sequence = ++request.current;
     try {
-      const { data } = await api.get(`/campaigns/${campaignId}/leads/${lead.id}/commercial`);
+      const { data } = await api.get(endpoint);
       if (!mounted.current || sequence !== request.current) return;
       const record: CommercialRecord = { ...empty, ...data.commercial, nextContactAt: commercialDay(data.commercial.nextContactAt), saleDate: commercialDay(data.commercial.saleDate) };
       const initialDraft = { ...record };
@@ -50,7 +53,7 @@ export function CommercialContactEditor({ campaignId, lead, onClose, onSaved, in
       setCurrent(record); setDraft(initialDraft); setError(''); setConflict(false); setSaved(false); setDiscard(false);
     } catch (cause) { if (mounted.current && sequence === request.current) setError(axios.isAxiosError(cause) ? cause.response?.data?.error || 'Não foi possível carregar o acompanhamento.' : 'Não foi possível carregar o acompanhamento.'); }
     finally { if (mounted.current && sequence === request.current) setLoading(false); }
-  }, [campaignId, lead.id]);
+  }, [endpoint]);
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
   const dirty = Boolean(current && (draft.stage !== current.stage || draft.notes !== current.notes || draft.meetingBooked !== current.meetingBooked || draft.nextContactAt !== current.nextContactAt || draft.saleAmount !== current.saleAmount || draft.saleDate !== current.saleDate));
   const close = () => { if (savingRef.current || aiBusyRef.current) return; if (dirty || aiDirty) setDiscard(true); else onClose(); };
@@ -63,7 +66,7 @@ export function CommercialContactEditor({ campaignId, lead, onClose, onSaved, in
     }
     savingRef.current = true; setSaving(true); setError(''); setSaved(false);
     try {
-      const { data } = await api.put(`/campaigns/${campaignId}/leads/${lead.id}/commercial`, { stage: draft.stage, notes: draft.notes, meetingBooked: draft.meetingBooked, nextContactAt: draft.nextContactAt, saleAmount: hasSale ? draft.saleAmount : null, saleDate: hasSale ? draft.saleDate : null, version: current.version });
+      const { data } = await api.put(endpoint, { stage: draft.stage, notes: draft.notes, meetingBooked: draft.meetingBooked, nextContactAt: draft.nextContactAt, saleAmount: hasSale ? draft.saleAmount : null, saleDate: hasSale ? draft.saleDate : null, version: current.version });
       if (!mounted.current) return;
       const record: CommercialRecord = { ...empty, ...data.commercial, nextContactAt: commercialDay(data.commercial.nextContactAt), saleDate: commercialDay(data.commercial.saleDate) };
       setCurrent(record); setDraft(record); setSaved(true);
@@ -97,7 +100,7 @@ export function CommercialContactEditor({ campaignId, lead, onClose, onSaved, in
         <label className="block space-y-2 text-sm"><span>Anotações do contato</span><textarea aria-label="Anotações do contato" value={draft.notes} onChange={event => { setDraft(value => ({ ...value, notes: event.target.value })); setSaved(false); }} disabled={saving || aiBusy} maxLength={4000} rows={6} placeholder="Ex.: Pediu exemplos do serviço. Retomar a conversa na próxima semana." className="dash-input w-full p-3 rounded-xl text-sm" /><small className="block text-right text-[var(--studio-muted)]">{draft.notes.length}/4.000 caracteres</small></label>
         <p className="text-xs text-[var(--studio-muted)]">Leitura e entrega não classificam o contato automaticamente. “Não tem interesse” é uma anotação comercial; bloqueios e descadastros continuam sendo tratados pela lista de bloqueio.</p>
       </>}
-      {current && <FollowupSuggestion campaignId={campaignId} leadId={lead.id} onDirtyChange={setAiDirty} onBusyChange={updateAiBusy} />}
+      {current && campaignId && lead.id && <FollowupSuggestion campaignId={campaignId} leadId={lead.id} onDirtyChange={setAiDirty} onBusyChange={updateAiBusy} />}
       {aiBusy && <p role="status" className="text-xs text-[var(--studio-muted)]">Aguarde a sugestão de IA antes de fechar esta janela.</p>}
       {error && <p role="alert" className="text-sm text-amber-300">{error}</p>}
       {saved && <p role="status" className="text-sm text-[var(--studio-accent)]">Acompanhamento salvo. Disponível nas suas outras campanhas com este contato.</p>}

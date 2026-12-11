@@ -1,6 +1,7 @@
 import { Worker, Job, DelayedError } from 'bullmq';
 import { createConnection, messageQueue } from './queue';
 import { prisma } from '../lib/prisma';
+import { Sentry } from '../lib/sentry';
 import { WhatsappManager } from './WhatsappManager';
 import { gerarProposta } from './ProposalEngine';
 import { isSubscriptionActive } from './SubscriptionManager';
@@ -9,6 +10,7 @@ import { QuotaService } from './QuotaService';
 import { inboxReplyJob, recordInboxMessage, trackInboxCampaign } from './WhatsappInbox';
 import { commercialPhone } from './CommercialContacts';
 import { failInboxReply, processInboxReply } from './WhatsappInboxWorker';
+import { runScheduledCampaignStartJob, SCHEDULED_CAMPAIGN_START_JOB } from './CampaignScheduleService';
 
 // Helper para verificar se a campanha concluiu todos os leads
 async function checkCampaignCompletion(campaignId: string) {
@@ -48,6 +50,7 @@ async function pauseDisconnectedCampaign(campaignId: string, batchId?: string) {
 // Job processor com isolamento, idempotência e auditoria
 export const campaignWorker = new Worker('message-queue', async (job: Job, token?: string) => {
   if (job.name === inboxReplyJob) return processInboxReply(job.data.inboxMessageId);
+  if (job.name === SCHEDULED_CAMPAIGN_START_JOB) return runScheduledCampaignStartJob(prisma, messageQueue, job, token);
   const { leadId, campaignId, workspaceId, batchId } = job.data;
 
   // 1. Recarregar campanha e lead
@@ -268,6 +271,10 @@ export const campaignWorker = new Worker('message-queue', async (job: Job, token
     console.error(`[WORKER ERROR] Falha ao enviar para o lead ${leadId} (${lead.phone}):`, error?.message || error);
 
     if (sendStarted || sentSuccessfully) {
+      Sentry.captureException(error, {
+        tags: { component: 'campaign-worker', phase: sentSuccessfully ? 'post-send-db' : 'send-in-flight' },
+        extra: { leadId, campaignId, workspaceId, statusCode: error?.output?.statusCode },
+      });
       // O marcador durável também protege retries após crash ou banco indisponível.
       await prisma.lead.updateMany({
         where: { id: leadId, status: { in: ['PENDING', 'QUEUED', 'SENDING'] } },
@@ -371,7 +378,8 @@ campaignWorker.on('failed', async (job, err) => {
 export async function recoverOrphanedLeads() {
   try {
     // Preparações interrompidas não devem ficar bloqueadas após reinício.
-    await prisma.campaign.updateMany({ where: { status: { in: ['STARTING', 'PAUSING'] } }, data: { status: 'PAUSED' } });
+    // Campanhas com scheduledAt são recuperadas pelo CampaignScheduleService.
+    await prisma.campaign.updateMany({ where: { status: { in: ['STARTING', 'PAUSING'] }, scheduledAt: null }, data: { status: 'PAUSED' } });
     const runningCampaigns = await prisma.campaign.findMany({
       where: { status: { in: ['RUNNING', 'PAUSED'] } },
       select: { id: true, name: true, activeSendBatchId: true }

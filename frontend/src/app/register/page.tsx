@@ -1,13 +1,14 @@
 'use client';
 
 import { Suspense, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
 import axios from 'axios';
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/store/useAuth';
 import { api } from '@/lib/api';
+import { trackEvent } from '@/lib/analytics';
 import { LANDING_PLANS } from '@/lib/constants';
 import { RegistrationChallenge } from './RegistrationChallenge';
 import { RegistrationPreview } from './RegistrationPreview';
@@ -16,7 +17,8 @@ const fieldClass = 'dash-input min-w-0 w-full rounded-xl px-3.5 py-2.5 text-sm';
 
 function RegisterForm() {
   const params = useSearchParams();
-  const selectedPlan = LANDING_PLANS.find(plan => plan.id === params.get('plan')?.toUpperCase()) || LANDING_PLANS[1];
+  const router = useRouter();
+  const selectedPlan = LANDING_PLANS.find(plan => plan.id === params.get('plan')?.toUpperCase()) || LANDING_PLANS[0];
   const setAuth = useAuth(state => state.setAuth);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -71,6 +73,7 @@ function RegisterForm() {
     try {
       if (action === 'code') {
         await api.post('/auth/register/code', { email: cleanEmail, ...challenge });
+        trackEvent('signup_code_requested', selectedPlan.id);
         setCode('');
         setCooldown(60);
         setConfirming(true);
@@ -81,9 +84,16 @@ function RegisterForm() {
         email: cleanEmail, name: name.trim(), password, termsAccepted,
         verificationCode: code, planId: selectedPlan.id, ...challenge,
       });
+      trackEvent('signup_completed', selectedPlan.id);
       setAuth(data.token, data.user);
       localStorage.setItem('last_selected_plan', selectedPlan.id);
-      const checkout = new URL(data.checkoutUrl || selectedPlan.checkoutUrl);
+      if (selectedPlan.id === 'FREE') {
+        router.replace('/dashboard');
+        return;
+      }
+      const checkoutUrl = data.checkoutUrl || selectedPlan.checkoutUrl;
+      if (!checkoutUrl) throw new Error('Não foi possível abrir o checkout do plano selecionado.');
+      const checkout = new URL(checkoutUrl);
       checkout.searchParams.set('email', cleanEmail);
       checkout.searchParams.set('name', name.trim());
       window.location.assign(checkout.toString());
@@ -112,10 +122,10 @@ function RegisterForm() {
         </ol>
 
         <h1 className="text-[clamp(2rem,4.2vw,2.75rem)] font-semibold leading-[1.04] tracking-[-.055em]">{confirming ? 'Confirme seu e-mail' : 'Crie sua conta'}</h1>
-        <p className="mt-3 text-sm leading-relaxed text-[var(--studio-muted)]">{confirming ? <>Digite o código de seis dígitos enviado para <strong className="break-all font-semibold text-[var(--studio-ink)]">{cleanEmail}</strong>.</> : 'Encontre empresas, prepare sua primeira abordagem e acompanhe cada oportunidade no Abordai.'}</p>
+        <p className="mt-3 text-sm leading-relaxed text-[var(--studio-muted)]">{confirming ? <>Digite o código de seis dígitos enviado para <strong className="break-all font-semibold text-[var(--studio-ink)]">{cleanEmail}</strong>.</> : selectedPlan.id === 'FREE' ? 'Crie sua conta sem assinatura e faça duas buscas com sua própria conta Apify. A Apify pode cobrar o consumo diretamente.' : 'Encontre empresas, prepare sua primeira abordagem e acompanhe cada oportunidade no Abordai.'}</p>
 
         <div className="my-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#2c4938] bg-[#132019] px-4 py-2.5">
-          <div><p className="text-xs text-[#b0c6b8]">Plano {selectedPlan.name}</p><p className="mt-0.5 text-sm font-semibold text-[#b2f1ca]">{selectedPlan.currency} {selectedPlan.price}{selectedPlan.period}</p></div>
+          <div><p className="text-xs text-[#b0c6b8]">Plano {selectedPlan.name}</p><p className="mt-0.5 text-sm font-semibold text-[#b2f1ca]">{selectedPlan.id === 'FREE' ? 'Sem cobrança da plataforma' : `${selectedPlan.currency} ${selectedPlan.price}${selectedPlan.period}`}</p></div>
           <Link href="/#planos" className="text-xs font-medium text-[#b2f1ca] underline underline-offset-4">Ver planos</Link>
         </div>
 
@@ -140,7 +150,7 @@ function RegisterForm() {
           {error && <p role="alert" className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-200">{error}</p>}
 
           <button type="submit" disabled={!canSubmit} className="dash-btn-primary flex w-full items-center justify-center gap-2 px-4 py-3.5 text-sm font-semibold disabled:opacity-50">
-            {loadingAction ? <><LoaderCircle size={16} className="animate-spin" />{loadingAction === 'code' ? 'Enviando código…' : 'Criando conta…'}</> : <>{confirming ? 'Confirmar e ir para pagamento' : 'Receber código por e-mail'}{confirming ? <ArrowRight size={16} /> : <Mail size={16} />}</>}
+            {loadingAction ? <><LoaderCircle size={16} className="animate-spin" />{loadingAction === 'code' ? 'Enviando código…' : 'Criando conta…'}</> : <>{confirming ? (selectedPlan.id === 'FREE' ? 'Confirmar e acessar' : 'Confirmar e ir para pagamento') : 'Receber código por e-mail'}{confirming ? <ArrowRight size={16} /> : <Mail size={16} />}</>}
           </button>
         </form>
         <p className="mt-5 flex items-center gap-2 text-xs text-[var(--studio-muted)]"><ShieldCheck size={15} className="shrink-0 text-[var(--studio-accent)]" /> Seu e-mail é confirmado antes de criar a conta.</p>

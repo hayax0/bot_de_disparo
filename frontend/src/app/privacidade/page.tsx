@@ -5,6 +5,10 @@ import { ArrowLeft, ShieldCheck, Lock, Database, UserCheck, Mail } from "lucide-
 export const metadata = {
   title: "Política de Privacidade e Proteção de Dados (LGPD) | Abordai",
   description: "Entenda como a plataforma trata seus dados pessoais e dados de leads em estrita conformidade com a LGPD (Lei nº 13.709/2018).",
+  alternates: {
+    canonical: "/privacidade",
+    types: { "text/markdown": "/privacidade.md" },
+  },
 };
 
 export default function PrivacidadePage() {
@@ -212,6 +216,22 @@ export default function PrivacidadePage() {
             <p>
               Os dados dos usuários são mantidos enquanto o cadastro estiver ativo na plataforma. Após o encerramento da conta, os dados poderão ser conservados pelo período determinado por lei (como registros de conexão por 6 meses conforme o Art. 15 do Marco Civil da Internet) ou para defesa em processos administrativos e judiciais.
             </p>
+          </section>
+
+          {/* Seção 6.1 — analytics first-party do site público */}
+          <section className="space-y-3">
+            <h2 className="text-lg font-bold text-white flex items-center gap-2">
+              <span className="text-emerald-400">6.1.</span> Métricas de Visita do Site
+            </h2>
+            <p>
+              Para entender como as pessoas chegam até nós (por exemplo, por buscadores, redes sociais ou assistentes de IA), o site público mede visitas com uma ferramenta própria, sem cookies e sem enviar dados a terceiros. Registramos a página visitada, o site ou campanha de origem (domínio e parâmetros UTM), o tempo de leitura, o tipo de dispositivo, o navegador e o idioma.
+            </p>
+            <ul className="space-y-1.5 list-disc list-inside pl-2 text-[var(--studio-muted)]">
+              <li>Não guardamos seu endereço IP: ele é combinado ao navegador num código anônimo que muda a cada 24 horas e não permite identificar você nem ligar visitas de dias diferentes;</li>
+              <li>No seu navegador ficam apenas um identificador de sessão (apagado ao fechar a aba) e a origem do seu primeiro acesso, por até 30 dias, para sabermos se o cadastro veio de uma busca, rede social ou IA;</li>
+              <li>Se o seu navegador enviar o sinal Do Not Track ou Global Privacy Control, nada é registrado; a área logada da plataforma não é medida;</li>
+              <li>Os dados brutos são apagados automaticamente após 13 meses e servem apenas a relatórios agregados, com base no legítimo interesse (Art. 7º, IX, da LGPD).</li>
+            </ul>
           </section>
 
           {/* Seção 7 */}

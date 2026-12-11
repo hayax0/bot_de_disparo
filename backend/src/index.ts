@@ -42,8 +42,11 @@ import contactsRoutes from './routes/contacts';
 import adminRoutes from './routes/admin';
 import searchRoutes from './routes/search';
 import integrationRoutes from './routes/integrations';
+import analyticsRoutes from './routes/analytics';
+import { purgeOldAnalytics } from './services/analytics/AnalyticsIngest';
 import { campaignWorker, recoverOrphanedLeads, backfillDispatchHistory } from './services/CampaignRunner';
 import { recoverInboxReplies } from './services/WhatsappInboxWorker';
+import { recoverScheduledCampaigns } from './services/CampaignScheduleService';
 import { messageQueue, queueEvents, aiGenerationQueue, aiGenerationQueueEvents } from './services/queue';
 import { WhatsappManager } from './services/WhatsappManager';
 import { startCompanySearchWorker, companySearchWorker } from './workers/companySearchWorker';
@@ -108,6 +111,7 @@ app.use('/api/integrations', integrationRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/account', accountRoutes);
 app.use('/api/templates', templatesRoutes);
+app.use('/api/analytics', analyticsRoutes);
 
 // Health check — Liveness probe (processo está vivo e respondendo)
 app.get('/api/health/live', (req, res) => {
@@ -220,6 +224,8 @@ const server = app.listen(ENV.PORT, async () => {
   WhatsappManager.startWatchdog(60000);
   // Recupera leads QUEUED sem job na fila (após reinício do servidor/Redis)
   await recoverOrphanedLeads();
+  // A tabela Campaign é a fonte de verdade; reconstitui o job de início agendado.
+  await recoverScheduledCampaigns(prisma, messageQueue);
   await recoverInboxReplies().catch(() => console.error('[WHATSAPP INBOX] Falha ao recuperar respostas pendentes.'));
   campaignWorker.run().catch(err => {
     console.error('[WORKER] Consumo da fila interrompido:', err);
@@ -249,6 +255,22 @@ const followupRecoveryTimer = setInterval(async () => {
 }, 60_000);
 followupRecoveryTimer.unref();
 
+let recoveringScheduledCampaigns = false;
+const scheduledCampaignRecoveryTimer = setInterval(async () => {
+  if (recoveringScheduledCampaigns) return;
+  recoveringScheduledCampaigns = true;
+  try { await recoverScheduledCampaigns(prisma, messageQueue); }
+  catch (error) { Sentry.captureException(error); }
+  finally { recoveringScheduledCampaigns = false; }
+}, 30_000);
+scheduledCampaignRecoveryTimer.unref();
+
+// Retenção do analytics do site: apaga dados brutos com mais de 13 meses, uma vez por dia.
+const purgeAnalytics = () => purgeOldAnalytics(prisma).catch(error => Sentry.captureException(error));
+const analyticsPurgeTimer = setInterval(purgeAnalytics, 24 * 3600 * 1000);
+analyticsPurgeTimer.unref();
+setTimeout(purgeAnalytics, 60_000).unref();
+
 // ── Graceful shutdown ─────────────────────────────────────────────
 // Fecha tudo na ordem correta para não corromper a sessão do WhatsApp
 // (lock do Chromium) nem deixar jobs do BullMQ em estado inconsistente.
@@ -257,6 +279,8 @@ async function gracefulShutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
   clearInterval(followupRecoveryTimer);
+  clearInterval(scheduledCampaignRecoveryTimer);
+  clearInterval(analyticsPurgeTimer);
   console.log(`[SHUTDOWN] Recebido ${signal}. Encerrando com segurança...`);
 
   const forceExit = setTimeout(() => {

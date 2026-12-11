@@ -38,6 +38,7 @@ interface AdminUserItem {
   role: string;
   subscriptionStatus: string;
   subscriptionExpiresAt: string | null;
+  isPilotTrial: boolean;
   createdAt: string;
   updatedAt: string;
   stats: {
@@ -77,6 +78,7 @@ export function AdminTab({ userRole, currentUserId, addToast }: AdminTabProps) {
   const [selectedUser, setSelectedUser] = useState<AdminUserItem | null>(null);
   const [editStatus, setEditStatus] = useState<string>('ACTIVE');
   const [editRole, setEditRole] = useState<string>('USER');
+  const [editPilotTrial, setEditPilotTrial] = useState(false);
   const [extendDays, setExtendDays] = useState<number>(30);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
@@ -201,6 +203,7 @@ export function AdminTab({ userRole, currentUserId, addToast }: AdminTabProps) {
     setSelectedUser(targetUser);
     setEditStatus(targetUser.subscriptionStatus);
     setEditRole(targetUser.role);
+    setEditPilotTrial(targetUser.isPilotTrial);
     setExtendDays(0);
     setIsEditModalOpen(true);
   };
@@ -212,9 +215,10 @@ export function AdminTab({ userRole, currentUserId, addToast }: AdminTabProps) {
 
     setActionLoading(selectedUser.id);
     try {
-      const payload: { subscriptionStatus?: string; role?: string; extendDays?: number } = {
+      const payload: { subscriptionStatus?: string; role?: string; extendDays?: number; isPilotTrial?: boolean } = {
         subscriptionStatus: editStatus,
-        role: editRole
+        role: editRole,
+        isPilotTrial: editPilotTrial,
       };
       if (editStatus === 'ACTIVE' && extendDays > 0) {
         payload.extendDays = extendDays;
@@ -523,6 +527,7 @@ export function AdminTab({ userRole, currentUserId, addToast }: AdminTabProps) {
 
                       {/* Expiração */}
                       <td className="p-3.5 whitespace-nowrap text-[var(--studio-muted)] font-mono text-[11px] tabular-nums">
+                        {u.isPilotTrial && <span className="mr-2 rounded-md border border-amber-400/25 bg-amber-400/10 px-1.5 py-0.5 font-sans text-[10px] text-amber-200">Teste</span>}
                         {u.subscriptionStatus === 'LIFETIME' ? (
                           <span className="text-[var(--studio-ink)] font-semibold">Sem expiração</span>
                         ) : u.subscriptionExpiresAt ? (
@@ -633,6 +638,7 @@ export function AdminTab({ userRole, currentUserId, addToast }: AdminTabProps) {
                   <p className="text-xs text-[var(--studio-muted)] font-mono truncate max-w-[280px]">{selectedUser.email}</p>
                 </div>
               </div>
+
               <button
                 type="button"
                 onClick={() => setIsEditModalOpen(false)}
@@ -700,6 +706,11 @@ export function AdminTab({ userRole, currentUserId, addToast }: AdminTabProps) {
                   </div>
                 </div>
               )}
+
+              <label className="flex items-start gap-3 rounded-xl border border-amber-400/20 bg-amber-400/[0.04] p-3 text-xs">
+                <input type="checkbox" checked={editPilotTrial} onChange={event => setEditPilotTrial(event.target.checked)} className="mt-0.5 accent-amber-300" />
+                <span><strong className="block text-amber-100">Participante de teste</strong><span className="mt-1 block text-[var(--studio-muted)]">Libera todos os recursos até a data de vencimento atual e envia um aviso por e-mail três dias antes. A data não será alterada.</span></span>
+              </label>
 
               {/* Botões de Salvar / Fechar */}
               <div className="pt-3 border-t border-white/[0.08] flex items-center justify-end gap-2.5">

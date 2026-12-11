@@ -5,6 +5,7 @@ import axios from "axios";
 import { ApifyConnection } from "./ApifyConnection";
 import { SearchLiveMap, type SearchMapPoint } from "./SearchLiveMap";
 import { api } from "@/lib/api";
+import { CommercialContactEditor } from "./CommercialContactEditor";
 import {
   Search,
   MapPin,
@@ -84,6 +85,7 @@ interface CompanySearchTabProps {
   campaigns: CampaignOption[];
   onOpenCreateCampaignWithLeads?: (selection: SearchCampaignSelection) => void;
   onRefreshCampaigns?: () => void;
+  canUseCrm?: boolean;
   addToast: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -91,6 +93,7 @@ export function CompanySearchTab({
   campaigns,
   onOpenCreateCampaignWithLeads,
   onRefreshCampaigns,
+  canUseCrm = false,
   addToast
 }: CompanySearchTabProps) {
   const websiteFilterLabel = (filter?: string) => filter === 'WITH_WEBSITE' ? 'Com site próprio' : filter === 'WITHOUT_WEBSITE' ? 'Sem site próprio' : 'Todos os sites';
@@ -113,6 +116,8 @@ export function CompanySearchTab({
     return () => { mounted = false; window.removeEventListener('professional-profile:updated', refresh); };
   }, []);
   const [apifyReady, setApifyReady] = useState(false);
+  const [freeSearchQuota, setFreeSearchQuota] = useState<{ limited: boolean; used: number; limit: number | null; remaining: number | null } | null>(null);
+  const [crmCompany, setCrmCompany] = useState<CompanySearchResultItem | null>(null);
   // Parâmetros de Busca
   const [segment, setSegment] = useState("");
   const [location, setLocation] = useState("");
@@ -173,6 +178,11 @@ export function CompanySearchTab({
     };
   }, []);
 
+  const refreshSearchQuota = useCallback(() => {
+    api.get('/search/quota').then(({ data }) => setFreeSearchQuota(data)).catch(() => setFreeSearchQuota(null));
+  }, []);
+  useEffect(() => { refreshSearchQuota(); }, [refreshSearchQuota]);
+
   // Chave estável de idempotência para o formulário atual (reutilizada em retry/duplo clique)
   const [searchIdempotencyKey, setSearchIdempotencyKey] = useState<string>(() => `search_cli_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`);
 
@@ -182,6 +192,7 @@ export function CompanySearchTab({
     e.preventDefault();
     if (searchInFlight.current) return;
     if (!apifyReady) { addToast('error', 'Configure a conexão de busca antes de pesquisar.'); return; }
+    if (freeSearchQuota?.limited && (freeSearchQuota.remaining ?? 0) <= 0) { addToast('error', 'Você já usou as duas buscas gratuitas. Escolha um plano para continuar.'); return; }
     if (!segment.trim() || !location.trim()) {
       addToast('error', 'Informe o segmento e a localização desejada.');
       return;
@@ -199,6 +210,7 @@ export function CompanySearchTab({
         websiteFilter,
         idempotencyKey: searchIdempotencyKey
       });
+      refreshSearchQuota();
 
       let searchData = res.data;
       if (searchData.status === 'COMPLETED') {
@@ -264,6 +276,9 @@ export function CompanySearchTab({
       }
       if (code === 'INSUFFICIENT_CREDITS') {
         addToast('error', 'Verifique o saldo e as permissões da sua conexão de busca.');
+      } else if (code === 'FREE_SEARCH_LIMIT_REACHED') {
+        setFreeSearchQuota({ limited: true, used: err instanceof Error && axios.isAxiosError(err) ? Number(err.response?.data?.used || 2) : 2, limit: 2, remaining: 0 });
+        addToast('error', 'Você já usou as duas buscas gratuitas. Escolha um plano para continuar.');
       } else {
         addToast('error', msg);
       }
@@ -372,6 +387,8 @@ export function CompanySearchTab({
         </div>
       </div>
 
+      {freeSearchQuota?.limited && <div className="xl:col-span-full rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] px-4 py-3 text-xs text-emerald-100">Buscas gratuitas: <strong>{freeSearchQuota.used} de {freeSearchQuota.limit}</strong> utilizadas · {freeSearchQuota.remaining} restante(s). Cada consulta usa sua conta Apify e pode gerar cobrança diretamente na Apify.</div>}
+
       <details open={!apifyReady} className="xl:col-start-1 xl:row-start-2 dash-card rounded-2xl border border-white/[0.08] p-4 group">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-white marker:hidden">
           <span className="flex items-center gap-2"><span className={`h-2 w-2 rounded-full ${apifyReady ? 'bg-emerald-400' : 'bg-amber-400'}`} /><span>Conexão de busca</span></span>
@@ -472,7 +489,7 @@ export function CompanySearchTab({
             <div className="flex items-center gap-2 text-[11px] text-[var(--studio-muted)]">
               <HelpCircle size={13} className="text-emerald-400 shrink-0" />
               <span>
-                Até <strong>{requestedCount} empresas</strong>. A busca pode ter cobrança pelo serviço conectado, inclusive por dados descartados. <strong>Não utiliza créditos de IA.</strong>
+                Até <strong>{requestedCount} empresas</strong>. Esta busca usa sua chave própria e pode gerar cobrança diretamente na Apify, inclusive por dados descartados. <strong>Não utiliza créditos de IA.</strong>
               </span>
             </div>
 
@@ -691,6 +708,7 @@ export function CompanySearchTab({
                         {company.category && (
                           <span className="text-[10px] text-[var(--studio-muted)] block">{company.category}</span>
                         )}
+                        {canUseCrm && company.phone && company.isUsable && <button type="button" onClick={() => setCrmCompany(company)} className="mt-2 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-2 py-1 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/[0.12]">Acompanhar no CRM</button>}
                       </td>
 
                       <td className="p-3">
@@ -748,6 +766,15 @@ export function CompanySearchTab({
         </div>
       )}
       </section>
+
+      {crmCompany && currentSearch && <CommercialContactEditor
+        key={`${currentSearch.id}-${crmCompany.id}`}
+        searchId={currentSearch.id}
+        resultId={crmCompany.id}
+        lead={{ id: crmCompany.id, title: crmCompany.name, phone: crmCompany.phone || '' }}
+        onClose={() => setCrmCompany(null)}
+        onSaved={() => addToast('success', 'Acompanhamento salvo no CRM.')}
+      />}
 
       {/* Histórico das Últimas Buscas */}
       {history.length > 0 && (

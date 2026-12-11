@@ -7,8 +7,9 @@ import { prisma } from '../lib/prisma';
 import { z } from 'zod';
 
 import { AiCopyService } from '../services/AiCopyService';
-import { getCommercialCatalog, getPlanById, getCreditPackageById, isLegacyPlan, isUserUnlimited } from '../config/plans';
+import { getCommercialCatalog, getPlanById, getCreditPackageById, getUserCapabilities, isLegacyPlan, isUserUnlimited } from '../config/plans';
 import { QuotaService } from '../services/QuotaService';
+import { requirePlanCapability } from '../middlewares/planAccess';
 
 const router = Router();
 router.use(authenticate);
@@ -21,20 +22,25 @@ router.get('/plans', async (req, res) => {
         email: true,
         role: true,
         planId: true,
+        subscriptionStatus: true,
+        entitlementVersion: true,
+        isPilotTrial: true,
+        subscriptionExpiresAt: true,
         monthlyDispatchQuota: true,
         dispatchesUsedInCycle: true,
       },
     });
     const isUnlimited = isUserUnlimited(user);
     const isLegacy = isLegacyPlan(user.planId);
+    const legacyEntitlementsPreserved = !isUnlimited && user.entitlementVersion !== 'MATRIX' && Boolean(user.planId && user.planId !== 'FREE');
     res.json({ ...getCommercialCatalog(),
       currentPlan: getPlanById(isUnlimited ? 'ADMIN_LIFETIME' : isLegacy ? 'LEGACY_DAVI' : user.planId),
-      isUnlimited, isLegacy, dispatch: await QuotaService.canDispatch(user),
+      isUnlimited, isLegacy, legacyEntitlementsPreserved, dispatch: await QuotaService.canDispatch(user),
     });
   } catch { res.status(500).json({ error: 'Não foi possível carregar os planos. Tente novamente.' }); }
 });
 
-router.post('/checkout', (req, res) => {
+router.post('/checkout', async (req, res) => {
   const { planId, packageId } = req.body || {};
   if (planId) {
     const plan = getPlanById(planId);
@@ -48,6 +54,18 @@ router.post('/checkout', (req, res) => {
     const pkg = getCreditPackageById(packageId);
     if (!pkg || !pkg.checkoutUrl) {
       return res.status(400).json({ error: 'Pacote de créditos inválido para checkout.' });
+    }
+    let user;
+    try {
+      user = await prisma.user.findUnique({
+        where: { id: req.user!.userId },
+        select: { role: true, planId: true, entitlementVersion: true, isPilotTrial: true, subscriptionStatus: true, subscriptionExpiresAt: true },
+      });
+    } catch {
+      return res.status(500).json({ error: 'Não foi possível validar o acesso aos créditos de IA.' });
+    }
+    if (!getUserCapabilities(user).canUseAi) {
+      return res.status(403).json({ error: 'Pacotes de créditos de IA estão disponíveis nos planos Profissional e Premium.', code: 'PLAN_FEATURE_RESTRICTED' });
     }
     return res.json({ checkoutUrl: pkg.checkoutUrl, packageId: pkg.id });
   }
@@ -69,7 +87,7 @@ router.put('/apify', limiter, async (req, res) => {
 router.delete('/apify', limiter, async (req, res) => {
   try { await ApifyCredentialService.remove(req.user!.userId); res.json({ configured: false }); } catch (error) { failure(res, error); }
 });
-router.get('/ai-wallet', async (req, res) => {
+router.get('/ai-wallet', requirePlanCapability('canUseAi'), async (req, res) => {
   try {
     const userId = req.user!.userId;
     const summary = await CreditWalletService.getWalletSummary(userId);
