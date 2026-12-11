@@ -86,10 +86,11 @@ export function LandingNavbar() {
               Entrar
             </Link>
             <Link
-              href={appHref('/register')}
+              href={appHref('/register?plan=FREE')}
+              data-analytics-cta="navbar_free_cta"
               className="studio-navbar-primary px-4 py-1.5 text-xs flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#08090D] focus-visible:outline-none"
             >
-              <span>Criar Conta</span>
+              <span>Começar grátis</span>
               <ArrowRight size={13} />
             </Link>
           </div>
@@ -130,11 +131,12 @@ export function LandingNavbar() {
                 Entrar na Conta
               </Link>
               <Link
-                href={appHref('/register')}
+                href={appHref('/register?plan=FREE')}
+                data-analytics-cta="navbar_free_cta"
                 onClick={handleNavClick}
                 className="w-full studio-navbar-primary py-2.5 text-xs text-center flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none"
               >
-                <span>Criar Conta</span>
+                <span>Começar grátis</span>
                 <ArrowRight size={14} />
               </Link>
             </div>
