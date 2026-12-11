@@ -16,19 +16,20 @@ export function CtaFooter() {
 
           <div className="max-w-2xl mx-auto space-y-5 relative z-10">
             <h2 className="text-2xl sm:text-3xl lg:text-4xl font-semibold text-white tracking-tight leading-tight">
-              Sua próxima campanha começa aqui.
+              Chega de gastar a manhã inteira caçando lead na mão.
             </h2>
 
             <p className="text-sm text-[var(--studio-muted)] leading-relaxed font-normal">
-              Escolha um plano e organize sua prospecção pelo WhatsApp.
+              Crie sua conta gratuita — sem cartão — faça 2 buscas reais na sua região e veja quem já pode virar conversa no seu WhatsApp.
             </p>
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
               <Link
-                href="#planos"
+                href={appHref('/register?plan=FREE')}
+                data-analytics-cta="footer_free_cta"
                 className="w-full sm:w-auto landing-btn-emerald px-8 py-3 text-sm font-semibold flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#08090D] focus-visible:outline-none"
               >
-                <span>Ver planos</span>
+                <span>Começar prospecção gratuita</span>
                 <ArrowRight size={15} />
               </Link>
 

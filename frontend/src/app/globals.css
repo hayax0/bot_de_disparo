@@ -615,7 +615,7 @@ html.lenis, html.lenis body {
   color:var(--studio-accent);
   font-style:normal}
 .studio-hero-description {
-  max-width:430px;
+  max-width:480px;
   color:var(--studio-muted);
   line-height:1.8;
   font-size:15px;
@@ -630,13 +630,18 @@ html.lenis, html.lenis body {
   display:inline-flex;
   align-items:center;
   gap:20px;
-  padding:7px 7px 7px 22px;
+  padding:9px 9px 9px 26px;
   background:var(--studio-accent);
   color:var(--studio-bg);
-  font-size:13px;
-  font-weight:650;
+  font-size:14px;
+  font-weight:700;
   border-radius:50px;
-  transition:transform .25s var(--studio-ease)}
+  box-shadow:0 12px 32px -8px rgba(110,231,183,.42);
+  transition:transform .25s var(--studio-ease),box-shadow .25s var(--studio-ease),filter .25s var(--studio-ease)}
+.studio-cta:hover {
+  transform:translateY(-1px);
+  box-shadow:0 16px 38px -8px rgba(110,231,183,.55);
+  filter:brightness(1.04)}
 .studio-cta>span {
   width:36px;
   height:36px;
