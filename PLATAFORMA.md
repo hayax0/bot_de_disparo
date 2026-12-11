@@ -86,7 +86,7 @@ Conforme estabelecido no [`AGENTS.md`](file:///Users/caiocampos021/Developer/bot
 
 1. **Envios Exclusivamente via Fila**: Nenhuma mensagem de WhatsApp pode ser disparada diretamente em requisição HTTP. Sempre enfileirar em `message-queue` (BullMQ).
 2. **JobId Determinístico**: Sempre `${campaignId}_${leadId}` para garantir idempotência matemática contra envios duplicados.
-3. **Sessão WhatsApp**: Sempre chamar `.destroy()` ao descartar instâncias de clientes para evitar acúmulo de processos Chromium zumbis em memória. Remover locks `Singleton*` antes de re-inicializar.
+3. **Sessão WhatsApp (Baileys)**: A conexão é feita por WebSocket com a biblioteca Baileys, sem navegador/Chromium. Sempre descartar sockets via `destroyAndCleanup()` (`socket.end()` + remoção do mapa de sessões) para não manter conexões duplicadas na mesma sessão. As credenciais ficam em `.baileys_auth/<workspaceId>` e só são apagadas em desconexão manual/logout.
 4. **Tratamento de Falhas Transitórias**: Jobs em retry transitório não marcam leads como `ERROR`; apenas a falha definitiva na tentativa final atualiza o status.
 5. **Automação de Webhooks Cakto**: O endpoint `/api/webhooks/cakto` processa compras de planos, concessão de cotas de disparos e créditos extras com locks distribuídos por cliente (`cakto:lock:${email}`) para prevenir race conditions.
 6. **Fluxo Git Obrigatório**: Mudanças devem ser feitas em branches com padrão `feat/...`, `fix/...` ou `chore/...`, passando em `npx tsc --noEmit` e `npm test` antes de qualquer PR.
