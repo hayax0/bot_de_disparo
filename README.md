@@ -1,50 +1,199 @@
-Abordai — documentação da plataforma
+# Abordai
 
-Revisado em 23 de novembro de 2026. Valores comerciais e recursos descritos abaixo refletem a configuração versionada; confirme as ofertas externas antes de divulgá-las.
-O produto
+**Prospecção comercial no WhatsApp, do primeiro contato à venda.**
 
-O Abordai reúne prospecção de empresas, campanhas de WhatsApp, geração de mensagens com IA e acompanhamento comercial. O painel é feito em Next.js; a API usa Express, Prisma/PostgreSQL e Redis com BullMQ. As sessões de WhatsApp são gerenciadas pelo Baileys.
+[![CI](https://github.com/hayax0/bot_de_disparo/actions/workflows/ci.yml/badge.svg)](https://github.com/hayax0/bot_de_disparo/actions/workflows/ci.yml)
+![Node 20](https://img.shields.io/badge/node-20-339933?logo=node.js&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 
-A navegação entre áreas do painel fica no menu lateral. O domínio público configurado é https://abordai.cmpx.tec.br; a API usa a mesma origem em /api.
+O Abordai é uma plataforma SaaS que encontra empresas por nicho e cidade, escreve abordagens personalizadas com IA, dispara campanhas pelo WhatsApp em ritmo humano e acompanha cada contato até a venda.
 
-Buscar empresas
+🌐 **[abordai.cmpx.tec.br](https://abordai.cmpx.tec.br)** · 💳 [Planos](https://abordai.cmpx.tec.br/planos) · 📖 [Guia de prospecção](https://abordai.cmpx.tec.br/prospeccao-whatsapp)
 
-O usuário conecta uma credencial pessoal da Apify na área de busca.
-A API inicia o Actor compass~crawler-google-places, com nicho e cidade informados e país Brasil.
-Os resultados são filtrados e persistidos; quando o dataset da Apify publica dados parciais, o mapa pode atualizar os pontos durante a execução.
-A busca usa a conta Apify do usuário e pode ser cobrada por esse provedor, inclusive quando há resultados descartados. Ela não consome créditos de IA da plataforma. Novas buscas não usam a chave global APIFY_API_TOKEN; essa variável existe para compatibilidade com execuções históricas.
+---
 
-O mapa é Leaflet com tiles do OpenStreetMap e pinos derivados das coordenadas dos resultados Apify. Não é Google Maps e não precisa de chave Google Maps. Um resultado sem coordenadas não pode aparecer como pino.
+## Sumário
 
-Campanhas e IA
+- [Funcionalidades](#funcionalidades)
+- [Arquitetura](#arquitetura)
+- [Stack](#stack)
+- [Estrutura do repositório](#estrutura-do-repositório)
+- [Rodando localmente](#rodando-localmente)
+- [Testes e verificações](#testes-e-verificações)
+- [Como contribuir](#como-contribuir)
+- [Deploy](#deploy)
+- [Documentação](#documentação)
 
-A geração de mensagens é uma operação em segundo plano. O usuário pode acompanhar o progresso, deixar a operação continuar e voltar depois. Antes do envio, a campanha passa por uma revisão de contatos selecionados e textos finais. A revisão aceita até 500 contatos por lote; a confirmação é explícita e o fechamento da janela não envia mensagens.
+## Funcionalidades
 
-A geração ou regeneração bem-sucedida consome créditos de IA conforme as regras da carteira. Edição manual não consome créditos. Uma nova geração pode consumir novamente; confirme o saldo e a estimativa exibidos no painel.
+| | Recurso | O que faz |
+| :-: | :-- | :-- |
+| 🔎 | **Busca de empresas** | Encontra estabelecimentos por nicho e cidade, com mapa atualizado ao vivo durante a busca. |
+| ✍️ | **Abordagens com IA** | Gera uma mensagem para cada contato a partir do perfil profissional do usuário. Roda em segundo plano, com progresso visível. |
+| ✅ | **Revisão antes do envio** | O usuário confere contatos e textos finais e confirma o disparo de forma explícita. |
+| 📤 | **Disparos com ritmo humano** | Fila assíncrona com intervalos aleatórios, pausas entre lotes, Spintax (`{Olá\|Oi}`) e variáveis (`{nome}`, `{bairro}`…). |
+| 🛡️ | **Histórico anti-reenvio** | Um número que já recebeu mensagem no workspace não é abordado de novo por engano. |
+| 💬 | **Caixa de entrada** | Respostas do WhatsApp chegam no painel, com mídia e foto de perfil. |
+| 📈 | **CRM e vendas** | Quadro por etapas, oportunidades, retornos sugeridos por IA, modelos de mensagem e gráfico de faturamento. |
+| 💳 | **Planos e créditos** | Plano gratuito, assinaturas mensais e recargas de créditos de IA, com ativação automática por webhook. |
+| 📊 | **Analytics próprio** | Origem das visitas (inclusive vindas de IAs como ChatGPT, Perplexity e Claude), tempo médio, funil de cadastro e um analista de IA no painel admin. Sem cookies e sem IP bruto. |
+| 🤖 | **Pronto para buscadores e IAs** | `robots.txt` liberando crawlers de IA, `llms.txt`, versões `.md` das páginas públicas e páginas de conteúdo por nicho. |
 
-Mensagens são enfileiradas no BullMQ e processadas pelo worker. O espaçamento entre envios vem da configuração da campanha e há pausas adicionais entre lotes. Esses mecanismos não garantem entrega nem evitam restrições impostas pelo WhatsApp.
+## Arquitetura
 
-CRM e vendas
+```mermaid
+flowchart LR
+    U([Usuário]) --> FE[Frontend<br/>Next.js]
+    FE -- "/api (proxy)" --> API[Backend<br/>Express + TypeScript]
+    API --> DB[(PostgreSQL<br/>Prisma)]
+    API --> Q[[Redis + BullMQ]]
+    Q --> W1[Worker de envios]
+    Q --> W2[Worker de busca]
+    Q --> W3[Worker de IA]
+    W1 --> WA[WhatsApp<br/>Baileys]
+    WA -. respostas .-> API
+    PAY[Gateway de pagamento] -- webhook --> API
+```
 
-O CRM fica nas áreas comerciais do menu lateral. Contatos são deduplicados pelo telefone dentro do workspace. O quadro permite mover contatos entre etapas; a etapa «Venda realizada» requer registrar valor e data.
+Regras que sustentam a plataforma:
 
-O gráfico comercial soma vendas registradas manualmente no CRM. Ele permite períodos de 7 dias, 30 dias, mês, ano e intervalo personalizado; agrupa por dia, semana ou mês, compara com o período anterior e exibe faturamento, quantidade e ticket médio. Atualiza a cada 30 segundos enquanto a página está visível e após alterações comerciais. Não é uma atribuição automática de receita a campanhas.
+- **Nenhum envio acontece dentro de uma requisição HTTP.** Toda mensagem passa pela fila `message-queue`.
+- **Os jobs são idempotentes**: o `jobId` é sempre `${campaignId}_${leadId}`, então o mesmo lead nunca é enfileirado duas vezes.
+- **Falhas transitórias não condenam o lead**: só a última tentativa marca `ERROR`.
+- **A sessão do WhatsApp se recupera sozinha**, com reconexão e backoff no `WhatsappManager`. Leads presos na fila são recuperados quando o servidor sobe.
 
-Planos e cobranças
+As regras completas, que não podem regredir, estão no [AGENTS.md](AGENTS.md).
 
-O catálogo no código (backend/src/config/plans.ts) define START Essencial por R$ 27,99/mês, PRO Profissional por R$ 55,99/mês e SCALE Premium por R$ 95,99/mês. Os limites configurados são 1.000/3.000/6.000 disparos por ciclo e 50/150/300 créditos mensais de IA; cada plano prevê uma conexão WhatsApp.
+## Stack
 
-Pacotes de recarga configurados: 100 créditos por R$ 9,99; 300 por R$ 24,99; 700 por R$ 49,99. Créditos mensais são renovados no ciclo e consumidos antes dos créditos comprados; créditos comprados não expiram.
+| Camada | Tecnologias |
+| :-- | :-- |
+| **Frontend** | Next.js 16, React 19, Tailwind CSS, Zustand |
+| **Backend** | Node.js 20, Express 5, TypeScript, Zod |
+| **Dados** | PostgreSQL + Prisma |
+| **Filas** | Redis + BullMQ (conexões separadas para Queue, QueueEvents e Worker) |
+| **WhatsApp** | Baileys (`@whiskeysockets/baileys`), por WebSocket, sem navegador |
+| **Observabilidade** | Sentry no backend e no frontend |
+| **Infra** | Docker Compose numa VPS, atrás de Nginx |
 
-A API autenticada retorna o catálogo e as URLs de checkout Cakto configuradas. A existência de uma URL no código não confirma que a oferta esteja ativa no painel externo, nem que o pagamento tenha sido aprovado. A ativação depende do webhook Cakto validado.
+## Estrutura do repositório
 
-Os privilégios de administrador dependem do papel ADMIN atual; contas legadas têm regras próprias. Não interprete isso como acesso vitalício geral para qualquer conta.
+```text
+.
+├── backend/                      # API, workers e integrações
+│   ├── prisma/                   # schema e migrações
+│   └── src/
+│       ├── routes/               # rotas /api/*
+│       ├── services/             # regras de negócio (campanhas, WhatsApp, créditos, IA…)
+│       ├── workers/              # workers de busca e de IA
+│       ├── middlewares/          # auth, plano, rate limit
+│       └── config/               # env e catálogo de planos
+├── frontend/                     # painel e site público (Next.js)
+│   └── src/
+│       ├── app/                  # páginas e rotas (inclui robots.txt, llms.txt e .md)
+│       ├── components/           # UI do painel e da landing
+│       ├── lib/                  # cliente da API e utilitários
+│       └── store/                # estado global (Zustand)
+├── docs/                         # documentação de produto
+├── infra/nginx/                  # configuração do proxy
+├── scripts/                      # backup, restauração e monitoramento
+└── docker-compose.production.yml
+```
 
-Fontes de referência
+## Rodando localmente
 
-Planos: backend/src/config/plans.ts.
-Busca e persistência Apify: backend/src/services/CompanySearchService.ts.
-Mapa: frontend/src/components/dashboard/SearchLiveMap.tsx.
-Gráfico: frontend/src/components/dashboard/SalesChart.tsx.
-Fluxo de deploy: DEPLOY.md.
-Regras de contribuição: AGENTS.md.
+**Pré-requisitos:** Node.js 20 e Docker com Docker Compose.
+
+1. **Instale as dependências**
+
+   ```bash
+   npm install
+   cd backend && npm install
+   cd ../frontend && npm install
+   ```
+
+2. **Configure o ambiente**
+
+   ```bash
+   cp backend/.env.example backend/.env
+   ```
+
+   Ajuste ao menos `DATABASE_URL`, `JWT_SECRET`, `REDIS_HOST` e `CORS_ORIGIN`. As integrações (e-mail, IA, pagamentos) são opcionais em desenvolvimento.
+
+3. **Suba o PostgreSQL e o Redis e aplique as migrações**
+
+   ```bash
+   docker compose -f backend/docker-compose.yml up -d db redis
+   cd backend && npx prisma migrate dev
+   ```
+
+4. **Inicie a API e o painel**, em dois terminais:
+
+   ```bash
+   cd backend && npm run dev
+   ```
+
+   ```bash
+   cd frontend && INTERNAL_API_URL=http://localhost:3001 npm run dev
+   ```
+
+| Endereço | O que é |
+| :-- | :-- |
+| http://localhost:3000 | Site público |
+| http://app.localhost:3000 | Painel (login, cadastro e dashboard) |
+| http://localhost:3001/api/health | Saúde da API, do banco e do Redis |
+
+> [!TIP]
+> O frontend repassa `/api` para o backend. Fora do Docker, aponte `INTERNAL_API_URL` para a API local. Para abrir o painel em outro endereço, defina `NEXT_PUBLIC_APP_URL`.
+
+## Testes e verificações
+
+Rode antes de todo PR. O [CI](.github/workflows/ci.yml) executa as mesmas verificações.
+
+```bash
+cd backend && npx tsc --noEmit && npm test
+```
+
+```bash
+cd frontend && npx tsc --noEmit && npm run lint
+```
+
+## Como contribuir
+
+1. Abra uma **Issue** descrevendo o problema ou o objetivo, com critério de aceite.
+2. Crie uma branch a partir de `main`: `feat/…`, `fix/…` ou `chore/…`.
+3. Use **Conventional Commits** (`feat:`, `fix:`, `docs:`…). O commitlint valida a mensagem.
+4. Abra um PR com `Closes #N`. Nunca envie direto para a `main`.
+
+O fluxo completo e as regras de arquitetura estão no [AGENTS.md](AGENTS.md).
+
+## Deploy
+
+A produção roda numa VPS com Docker Compose, e o deploy só acontece depois do merge na `main`:
+
+```bash
+git pull
+docker compose -f docker-compose.production.yml up -d --build
+```
+
+Primeira instalação, variáveis, persistência e integrações externas estão no [DEPLOY.md](DEPLOY.md).
+
+## Documentação
+
+| Documento | Assunto |
+| :-- | :-- |
+| [PLATAFORMA.md](PLATAFORMA.md) | Visão geral do produto e regras de negócio |
+| [AGENTS.md](AGENTS.md) | Fluxo de trabalho e regras de arquitetura |
+| [DEPLOY.md](DEPLOY.md) | Deploy de produção |
+| [docs/planos-e-recargas.md](docs/planos-e-recargas.md) | Planos e recargas de créditos |
+| [docs/jornada-e-revisao-campanhas.md](docs/jornada-e-revisao-campanhas.md) | Jornada da campanha e revisão antes do envio |
+| [docs/progresso-geracao-ia.md](docs/progresso-geracao-ia.md) | Progresso da geração por IA |
+| [docs/perfil-profissional.md](docs/perfil-profissional.md) | Perfil profissional usado nas abordagens |
+| [docs/acompanhamento-comercial.md](docs/acompanhamento-comercial.md) | Acompanhamento comercial e resultados |
+| [docs/retornos-oportunidades-modelos.md](docs/retornos-oportunidades-modelos.md) | Oportunidades, retornos e modelos de mensagem |
+| [docs/marca-abordai.md](docs/marca-abordai.md) | Identidade da marca |
+
+---
+
+<sub>Feito no Brasil 🇧🇷 · © Abordai</sub>
