@@ -105,3 +105,10 @@ export const analyticsCrawlerLimiter = createStandardLimiter({
   max: 600,
   keyGenerator: (req: Request) => req.ip || req.socket.remoteAddress || 'unknown-ip',
 });
+
+// Analista de IA do painel admin: cada análise chama o modelo, então o limite é por usuário.
+export const analyticsAnalystLimiter = createStandardLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 20,
+  keyGenerator: (req: Request) => (req as any).user?.userId || req.ip || req.socket.remoteAddress || 'unknown-ip',
+});
