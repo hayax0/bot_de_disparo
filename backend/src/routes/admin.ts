@@ -6,6 +6,9 @@ import { z } from 'zod';
 import { validateBody, validateQuery } from '../lib/validation';
 import rateLimit from 'express-rate-limit';
 import { buildAnalyticsReport, AnalyticsPeriod } from '../services/analytics/AnalyticsReport';
+import { analyzeSiteAnalytics } from '../services/analytics/AnalyticsAnalyst';
+import { analyticsAnalystLimiter } from '../middlewares/rateLimiter';
+import { Sentry } from '../lib/sentry';
 
 const router = Router();
 
@@ -380,6 +383,28 @@ router.get('/analytics', validateQuery(analyticsQuerySchema), async (req: Reques
   } catch (error: any) {
     console.error('[ADMIN ANALYTICS ERROR]:', error);
     return res.status(500).json({ error: 'Erro ao carregar as métricas do site.' });
+  }
+});
+
+// Analista de IA: diagnóstico do analytics do site com prioridades (admin-only).
+const analystBodySchema = z.object({
+  period: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional().default(30),
+  question: z.string().trim().max(500, 'A pergunta pode ter no máximo 500 caracteres.').optional().default(''),
+});
+
+router.post('/analytics/insights', analyticsAnalystLimiter, validateBody(analystBodySchema), async (req: Request, res: Response): Promise<any> => {
+  try {
+    const { period, question } = req.body as z.infer<typeof analystBodySchema>;
+    const report = await buildAnalyticsReport(prisma, period as AnalyticsPeriod);
+    const result = await analyzeSiteAnalytics(report, question);
+    return res.json({ period: report.period, question, ...result });
+  } catch (error: any) {
+    const status = typeof error?.statusCode === 'number' ? error.statusCode : 500;
+    if (status >= 500) {
+      console.error('[ADMIN ANALYTICS ANALYST ERROR]:', error?.message || error);
+      Sentry.captureException(error);
+    }
+    return res.status(status).json({ error: status === 500 ? 'Erro ao gerar a análise do site.' : error.message });
   }
 });
 

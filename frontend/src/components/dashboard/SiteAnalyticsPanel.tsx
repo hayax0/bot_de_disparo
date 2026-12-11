@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, Bot, Clock, Compass, Eye, FileText, Globe2, Layers, MousePointerClick, RefreshCw, Sparkles, TrendingDown, TrendingUp, UserPlus, Users } from 'lucide-react';
 import { api } from '@/lib/api';
+import { SiteAnalyticsAnalyst } from './SiteAnalyticsAnalyst';
 
 type Period = 7 | 30 | 90;
 
@@ -227,6 +228,8 @@ export function SiteAnalyticsPanel({ addToast }: { addToast: (type: 'success' | 
         </button>
       </div>
     </div>
+
+    <SiteAnalyticsAnalyst key={period} period={period} addToast={addToast} />
 
     {failed && !report && <div role="alert" className="dash-card border border-amber-500/25 p-4 text-sm text-amber-200">As métricas do site estão indisponíveis agora. Use Atualizar para tentar novamente.</div>}
 
